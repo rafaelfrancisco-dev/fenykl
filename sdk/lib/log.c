@@ -642,6 +642,8 @@ static int flog_flush_gated(void)
 {
 	int ret;
 
+	if (flog.init_pending && flog.cfg.lazy && !flog_queued())
+		return 0; /* lazy: no card work until there is something to write */
 	if (!flog_gate_open())
 		return FENYKL_LOG_ENOCARD;
 	if (flog.init_pending) {
@@ -964,6 +966,12 @@ void fenykl_log_set_level(struct fenykl_log_module *mod, unsigned int level)
 {
 	mod->level = level;
 	*(volatile uint8_t *)FENYKL_UNCACHED(&mod->level) = level;
+}
+
+void fenykl_log_set_max_level(unsigned int level)
+{
+	flog.cfg.max_level = (uint8_t)level;
+	*(volatile uint8_t *)FENYKL_UNCACHED(&flog.cfg.max_level) = (uint8_t)level;
 }
 
 void fenykl_log_get_stats(struct fenykl_log_stats *out)

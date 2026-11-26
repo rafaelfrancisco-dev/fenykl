@@ -25,6 +25,12 @@ struct main_feat {
 #define MAIN_SLOW 2u			/* ticks: the 100 ms period of the libraries and text blocks */
 
 extern const struct fenykl_cfg_group main_grp_hud;
+#if FENYKL_HAS_AISOMIN
+/* feat_aisomin.c (E-PL8): the mods' on/off group, the exposure patch applied at boot */
+extern const struct fenykl_cfg_group main_grp_mods;
+void main_aisomin_start(void);
+void main_aisomin_set_level(unsigned int level);
+#endif
 extern const struct main_feat feat_focus;
 extern const struct main_feat feat_dof;
 extern const struct main_feat feat_fmeter;

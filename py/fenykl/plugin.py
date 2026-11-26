@@ -28,8 +28,10 @@ LIB_CAPABILITIES = {
     "hud.c": "hud",
     "hud_rle.c": "hud",
     "hud_em10ii.c": "hud",
+    "hud_epl8.c": "hud",
     "ui.c": "ui",
     "ui_em10ii.c": "ui",
+    "ui_epl8.c": "ui",
     "precap_em10ii.c": "precap",
     "devmon_proto.c": "devmon",
     "devmon_em10ii.c": "devmon",
@@ -77,7 +79,7 @@ def lib_camera(path: Path) -> str | None:
     """The camera whose part of a library `path` is (<name>_<camera>.c), None for a shared file."""
     name, sep, camera = path.stem.rpartition("_")
     return (
-        camera if sep and name and camera in {t.name for t in all_targets()} else None
+        camera if sep and name and camera in {t.camera for t in all_targets()} else None
     )
 
 
@@ -91,7 +93,7 @@ def lib_sources(target: SdkTarget, opted_in: Sequence[str] = ()) -> list[Path]:
         p
         for p in sorted(LIB.glob("*.c"))
         if LIB_CAPABILITIES.get(p.name, "") in ("", *wanted)
-        and lib_camera(p) in (None, target.name)
+        and lib_camera(p) in (None, target.camera)
     ]
 
 
@@ -237,7 +239,8 @@ def link(
         f"-I{gen}",
         f"-DFENYKL_LOAD_BASE=0x{target.load:X}u",
         f"-DFENYKL_REGION_END=0x{target.region_end:X}u",
-        f"-DFENYKL_TARGET_{target.name.upper()}=1",
+        f"-DFENYKL_TARGET_{target.camera.upper()}=1",
+        f"-DFENYKL_VARIANT_{target.name.upper()}=1",
         *(
             f"-DFENYKL_HAS_{c.upper()}=1"
             for c in target.capabilities
@@ -267,7 +270,7 @@ def link(
             *target.cflags,
             "-nostdlib",
             "-T",
-            str(target.dir / "link.ld"),
+            str(target.link_ld or target.dir / "link.ld"),
             "-Wl,--gc-sections",
             "-Wl,--orphan-handling=error",
             "-Wl,--no-warn-rwx-segments",

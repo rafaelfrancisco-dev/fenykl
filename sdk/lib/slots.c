@@ -4,8 +4,14 @@
    only (README, Callbacks and slots). */
 #include <fenykl.h>
 
+/* A target whose slot words lie in a range cached writes may not touch (E-PL8: the watch unit's
+   no-write range over the code and sec4) sets FENYKL_SLOT_UNCACHED: the word is read and written
+   through its uncached alias, between the same two D-cache write-backs. */
 static int slot_swap(volatile uint32_t *word, uint32_t from, uint32_t to)
 {
+#ifdef FENYKL_SLOT_UNCACHED
+	word = (volatile uint32_t *)FENYKL_UNCACHED(word);
+#endif
 	int result = FENYKL_SLOT_EVALUE;
 	uint32_t psw;
 

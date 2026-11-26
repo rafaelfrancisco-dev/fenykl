@@ -109,7 +109,8 @@ static inline uint32_t fbody_tf(void)
 	return fenykl_rd32(FW_TAKE_FOCUS_PTR);
 }
 
-#if FENYKL_HAS_AFC
+/* afgrid and afc (the target has both) */
+#if FENYKL_HAS_AFGRID
 #define FBODY_TF_MODE 0x06u		/* take_focus u8 mode_focus: 0 S-AF and S-AF+MF, 1 MF, 2 C-AF */
 #define FBODY_TF_MF 1u
 #define FBODY_PROP_AREA 0x84D1u		/* u8 AF area mode */

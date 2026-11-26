@@ -1,0 +1,246 @@
+Disassembly of section .hook:
+
+7dacb7f8 <.hook>:
+7dacb7f8:	dd 08 c6 ee 	call	7d9b7e00 <fenykl_spawn>,[d2,d3,a2,a3],32
+7dacb7fc:	ff f0 20 
+
+Disassembly of section .text:
+
+7d9b7e00 <fenykl_spawn>:
+7d9b7e00:	fc a4 10 d2 	mov	(606ed210 <FACTOR>),d0
+7d9b7e04:	6e 60 
+7d9b7e06:	a0 0c       	cmp	12,d0
+7d9b7e08:	c9 44       	bne	7d9b7e4c <.L2^B1>
+7d9b7e0a:	2e 2c 01    	mov	300,d2
+
+7d9b7e0d <.L1^B1>:
+7d9b7e0d:	fc a8 d8 24 	movbu	(a0ab24d8 <LOAD+0xe31024c8>),d0
+7d9b7e11:	ab a0 
+7d9b7e13:	f8 e0 0f    	and	15,d0
+7d9b7e16:	a0 0f       	cmp	15,d0
+7d9b7e18:	c8 11       	beq	7d9b7e29 <.L3^B1>
+7d9b7e1a:	80 64       	mov	100,d0
+7d9b7e1c:	dd f2 1a 00 	call	7d9b990e <OlyTaskSleep>,[d2],8
+7d9b7e20:	00 80 08 
+7d9b7e23:	2a ff       	add	-1,d2
+7d9b7e25:	c9 e8       	bne	7d9b7e0d <.L1^B1>
+7d9b7e27:	ca 25       	bra	7d9b7e4c <.L2^B1>
+
+7d9b7e29 <.L3^B1>:
+7d9b7e29:	80 0b       	mov	11,d0
+7d9b7e2b:	f8 93 04    	movhu	d0,(4,sp)
+7d9b7e2e:	2c 00 40    	mov	16384,d0
+7d9b7e31:	42 08       	mov	d0,(8,sp)
+7d9b7e33:	00          	clr	d0
+7d9b7e34:	42 0c       	mov	d0,(12,sp)
+7d9b7e36:	fc dc ae 7f 	mov	2107342766,a0
+7d9b7e3a:	9b 7d 
+7d9b7e3c:	fc dd 56 7e 	mov	2107342422,a1
+7d9b7e40:	9b 7d 
+7d9b7e42:	80 02       	mov	2,d0
+7d9b7e44:	04          	clr	d1
+7d9b7e45:	dd 47 1e 00 	call	7d9b9c8c <OlyTaskCreate>,[d2,d3,a2,a3],52
+7d9b7e49:	00 f0 34 
+
+7d9b7e4c <.L2^B1>:
+7d9b7e4c:	dd de 1a 00 	call	7d9b992a <task_self_end>,[],8
+7d9b7e50:	00 00 08 
+7d9b7e53:	df f0 20    	ret	[d2,d3,a2,a3],32
+
+7d9b7e56 <fenykl_task>:
+7d9b7e56:	cf f0       	movm	[d2,d3,a2,a3],(sp)
+7d9b7e58:	f8 fe f0    	add	-16,sp
+7d9b7e5b:	2e 2c 01    	mov	300,d2
+
+7d9b7e5e <.L1^B2>:
+7d9b7e5e:	fc ac 28 15 	movhu	(a0af1528 <LOAD+0xe3141518>),d0
+7d9b7e62:	af a0 
+7d9b7e64:	a0 01       	cmp	1,d0
+7d9b7e66:	c9 0d       	bne	7d9b7e73 <.L9^B1>
+7d9b7e68:	fc ac 04 10 	movhu	(a0af1004 <LOAD+0xe3140ff4>),d0
+7d9b7e6c:	af a0 
+7d9b7e6e:	f8 ec 01    	btst	1,d0
+7d9b7e71:	c8 12       	beq	7d9b7e83 <.L2^B2>
+
+7d9b7e73 <.L9^B1>:
+7d9b7e73:	80 64       	mov	100,d0
+7d9b7e75:	dd 99 1a 00 	call	7d9b990e <OlyTaskSleep>,[d2],8
+7d9b7e79:	00 80 08 
+7d9b7e7c:	2a ff       	add	-1,d2
+7d9b7e7e:	c9 e0       	bne	7d9b7e5e <.L1^B2>
+7d9b7e80:	cc 1b 01    	jmp	7d9b7f9b <done>
+
+7d9b7e83 <.L2^B2>:
+7d9b7e83:	2c 00 04    	mov	1024,d0
+7d9b7e86:	dd d7 38 10 	call	7dabb75d <ui_key_get_state>,[d2,d3,a2],24
+7d9b7e8a:	00 e0 18 
+7d9b7e8d:	a0 01       	cmp	1,d0
+7d9b7e8f:	c8 0a       	beq	7d9b7e99 <.L6^B1>
+7d9b7e91:	fc de c3 7f 	mov	2107342787,a2
+7d9b7e95:	9b 7d 
+7d9b7e97:	ca 08       	bra	7d9b7e9f <try>
+
+7d9b7e99 <.L6^B1>:
+7d9b7e99:	fc de b5 7f 	mov	2107342773,a2
+7d9b7e9d:	9b 7d 
+
+7d9b7e9f <try>:
+7d9b7e9f:	98          	mov	a2,a0
+7d9b7ea0:	fc dd d1 7f 	mov	2107342801,a1
+7d9b7ea4:	9b 7d 
+7d9b7ea6:	dd df 9d 4c 	call	7de81c85 <rpc_fopen>,[],4
+7d9b7eaa:	00 00 04 
+7d9b7ead:	93          	mov	a0,a3
+7d9b7eae:	bf 00       	cmp	0,a3
+7d9b7eb0:	c9 05       	bne	7d9b7eb5 <.L0^A_0>
+7d9b7eb2:	cc dc 00    	jmp	7d9b7f8e <next>
+
+7d9b7eb5 <.L0^A_0>:
+7d9b7eb5:	fc dc 10 00 	mov	-1113915376,a0
+7d9b7eb9:	9b bd 
+7d9b7ebb:	80 01       	mov	1,d0
+7d9b7ebd:	2d f0 7d    	mov	32240,d1
+7d9b7ec0:	9d          	mov	a3,a1
+7d9b7ec1:	dd 56 9f 4c 	call	7de81e17 <rpc_fread>,[d2,d3,a2,a3],24
+7d9b7ec5:	00 f0 18 
+7d9b7ec8:	83          	mov	d0,d3
+7d9b7ec9:	9c          	mov	a3,a0
+7d9b7eca:	dd c4 9d 4c 	call	7de81c8e <rpc_fclose>,[d2,a2,a3],16
+7d9b7ece:	00 b0 10 
+7d9b7ed1:	fc dc c3 7f 	mov	2107342787,a0
+7d9b7ed5:	9b 7d 
+7d9b7ed7:	b2          	cmp	a0,a2
+7d9b7ed8:	c8 20       	beq	7d9b7ef8 <check>
+7d9b7eda:	98          	mov	a2,a0
+7d9b7edb:	dd 73 a1 4c 	call	7de8204e <rpc_fremove>,[d2,a2,a3],24
+7d9b7edf:	00 b0 18 
+7d9b7ee2:	a0 00       	cmp	0,d0
+7d9b7ee4:	c8 05       	beq	7d9b7ee9 <.L0^A_1>
+7d9b7ee6:	cc a8 00    	jmp	7d9b7f8e <next>
+
+7d9b7ee9 <.L0^A_1>:
+7d9b7ee9:	98          	mov	a2,a0
+7d9b7eea:	dd 90 ab 4c 	call	7de82a7a <fileif_exists>,[],8
+7d9b7eee:	00 00 08 
+7d9b7ef1:	a0 00       	cmp	0,d0
+7d9b7ef3:	c8 05       	beq	7d9b7ef8 <check>
+7d9b7ef5:	cc 99 00    	jmp	7d9b7f8e <next>
+
+7d9b7ef8 <check>:
+7d9b7ef8:	fc dc 10 00 	mov	-1113915376,a0
+7d9b7efc:	9b bd 
+7d9b7efe:	70          	mov	(a0),d0
+7d9b7eff:	fc c8 46 4e 	cmp	843861574,d0
+7d9b7f03:	4c 32 
+7d9b7f05:	c8 05       	beq	7d9b7f0a <.L0^A_3>
+7d9b7f07:	cc 87 00    	jmp	7d9b7f8e <next>
+
+7d9b7f0a <.L0^A_3>:
+7d9b7f0a:	f8 00 14    	mov	(20,a0),d0
+7d9b7f0d:	fc c8 45 2d 	cmp	1280322885,d0
+7d9b7f11:	50 4c 
+7d9b7f13:	c9 7b       	bne	7d9b7f8e <next>
+7d9b7f15:	f8 00 18    	mov	(24,a0),d0
+7d9b7f18:	a0 38       	cmp	56,d0
+7d9b7f1a:	c9 74       	bne	7d9b7f8e <next>
+7d9b7f1c:	f8 00 04    	mov	(4,a0),d0
+7d9b7f1f:	fc c8 10 00 	cmp	-1113915376,d0
+7d9b7f23:	9b bd 
+7d9b7f25:	c9 69       	bne	7d9b7f8e <next>
+7d9b7f27:	f8 04 08    	mov	(8,a0),d1
+7d9b7f2a:	ad          	cmp	d3,d1
+7d9b7f2b:	c5 63       	bhi	7d9b7f8e <next>
+7d9b7f2d:	a5 1c       	cmp	28,d1
+7d9b7f2f:	c4 5f       	bcs	7d9b7f8e <next>
+7d9b7f31:	f8 ed 03    	btst	3,d1
+7d9b7f34:	c9 5a       	bne	7d9b7f8e <next>
+7d9b7f36:	f8 00 0c    	mov	(12,a0),d0
+7d9b7f39:	a4          	cmp	d1,d0
+7d9b7f3a:	c6 54       	bcc	7d9b7f8e <next>
+7d9b7f3c:	a0 1c       	cmp	28,d0
+7d9b7f3e:	c4 50       	bcs	7d9b7f8e <next>
+7d9b7f40:	fc dd 2c 00 	mov	-1113915348,a1
+7d9b7f44:	9b bd 
+7d9b7f46:	fc cc 10 00 	mov	-1113915376,d0
+7d9b7f4a:	9b bd 
+7d9b7f4c:	e4          	add	d1,d0
+7d9b7f4d:	f1 e3       	mov	d0,a3
+7d9b7f4f:	00          	clr	d0
+
+7d9b7f50 <.L3^B2>:
+7d9b7f50:	bd          	cmp	a3,a1
+7d9b7f51:	c6 07       	bcc	7d9b7f58 <.L4^B1>
+7d9b7f53:	75          	mov	(a1),d1
+7d9b7f54:	e4          	add	d1,d0
+7d9b7f55:	51          	inc4	a1
+7d9b7f56:	ca fa       	bra	7d9b7f50 <.L3^B2>
+
+7d9b7f58 <.L4^B1>:
+7d9b7f58:	f8 04 10    	mov	(16,a0),d1
+7d9b7f5b:	a4          	cmp	d1,d0
+7d9b7f5c:	c9 32       	bne	7d9b7f8e <next>
+7d9b7f5e:	00          	clr	d0
+7d9b7f5f:	dd 09 ff 01 	call	7d9d7e68 <irq_lock>,[d2],8
+7d9b7f63:	00 80 08 
+7d9b7f66:	82          	mov	d0,d2
+7d9b7f67:	dd d7 73 01 	call	7d9cf33e <dcache_flush_all>,[d2],8
+7d9b7f6b:	00 80 08 
+7d9b7f6e:	88          	mov	d2,d0
+7d9b7f6f:	dd 42 ff 01 	call	7d9d7eb1 <irq_unlock>,[d2],8
+7d9b7f73:	00 80 08 
+7d9b7f76:	fc dc 10 00 	mov	-1113915376,a0
+7d9b7f7a:	9b bd 
+7d9b7f7c:	f8 04 08    	mov	(8,a0),d1
+7d9b7f7f:	f8 00 0c    	mov	(12,a0),d0
+7d9b7f82:	f1 60       	add	d0,a0
+7d9b7f84:	fc cc 10 00 	mov	-1113915376,d0
+7d9b7f88:	9b bd 
+7d9b7f8a:	f0 f0       	calls	(a0)
+7d9b7f8c:	ca 0f       	bra	7d9b7f9b <done>
+
+7d9b7f8e <next>:
+7d9b7f8e:	fc dc c3 7f 	mov	2107342787,a0
+7d9b7f92:	9b 7d 
+7d9b7f94:	b2          	cmp	a0,a2
+7d9b7f95:	c8 06       	beq	7d9b7f9b <done>
+7d9b7f97:	92          	mov	a0,a2
+7d9b7f98:	cc 07 ff    	jmp	7d9b7e9f <try>
+
+7d9b7f9b <done>:
+7d9b7f9b:	dd 8f 19 00 	call	7d9b992a <task_self_end>,[],8
+7d9b7f9f:	00 00 08 
+
+7d9b7fa2 <.L7^B1>:
+7d9b7fa2:	2c e8 03    	mov	1000,d0
+7d9b7fa5:	dd 69 19 00 	call	7d9b990e <OlyTaskSleep>,[d2],8
+7d9b7fa9:	00 80 08 
+7d9b7fac:	ca f6       	bra	7d9b7fa2 <.L7^B1>
+
+7d9b7fae <tname>:
+7d9b7fae:	46 45       	mov	d1,(69,sp)
+7d9b7fb0:	4e 59       	mov	d3,(89,sp)
+7d9b7fb2:	4b 4c       	mov	a2,(76,sp)
+7d9b7fb4:	00          	clr	d0
+
+7d9b7fb5 <path_tst>:
+7d9b7fb5:	43 3a       	mov	a0,(58,sp)
+7d9b7fb7:	5c 46       	mov	(70,sp),a0
+7d9b7fb9:	45          	inc	a1
+7d9b7fba:	4e 59       	mov	d3,(89,sp)
+7d9b7fbc:	4b 4c       	mov	a2,(76,sp)
+7d9b7fbe:	2e 54 53    	mov	21332,d2
+7d9b7fc1:	54          	asl2	d0
+7d9b7fc2:	00          	clr	d0
+
+7d9b7fc3 <path_bin>:
+7d9b7fc3:	43 3a       	mov	a0,(58,sp)
+7d9b7fc5:	5c 46       	mov	(70,sp),a0
+7d9b7fc7:	45          	inc	a1
+7d9b7fc8:	4e 59       	mov	d3,(89,sp)
+7d9b7fca:	4b 4c       	mov	a2,(76,sp)
+7d9b7fcc:	2e 42 49    	mov	18754,d2
+7d9b7fcf:	4e 00       	mov	d3,(sp)
+
+7d9b7fd1 <mode_r>:
+7d9b7fd1:	72          	mov	(a2),d0
+7d9b7fd2:	00          	clr	d0

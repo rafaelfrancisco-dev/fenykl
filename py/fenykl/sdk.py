@@ -43,6 +43,7 @@ class SdkTarget:
 
     name: str
     dir: Path
+    """The camera's directory (runtime, firmware.toml, fenykl_target.h): the base's for a variant."""
     model: str
     """Camera model name, the FENYKL.BIN header's model field (payload.py)."""
     toolchain: str
@@ -62,6 +63,11 @@ class SdkTarget:
     """SDK features this camera supports; each becomes FENYKL_HAS_<NAME> (sdk/README.md, Layout)."""
     tp: TpRegion | None = None
     """The exec region of test programs, None without one."""
+    camera: str = ""
+    """The camera the code is built for (FENYKL_TARGET_<CAMERA>, lib/<name>_<camera>.c): the
+    target's name, or for a load-region variant (target.toml `base`) its base's."""
+    link_ld: Path | None = None
+    """The linker script: the target's own link.ld (a variant has one of its own)."""
 
     @property
     def region_end(self) -> int:
@@ -91,9 +97,16 @@ def target(name: str) -> SdkTarget:
         raise TargetError(f"unknown target {name!r} (no {path})")
     t = tomllib.loads(path.read_text())
     isa_check = t.get("isa_check")
+    # A variant (`base = "<camera>"`) is the same camera with another load region: the base's
+    # runtime, firmware.toml and headers; its own load, max_size, model, capabilities and link.ld.
+    base = t.get("base")
+    if base is not None and not (ARCH / base / "target.toml").is_file():
+        raise TargetError(f"target {name!r}: base {base!r} is no target")
     return SdkTarget(
         name=name,
-        dir=path.parent,
+        dir=ARCH / base if base else path.parent,
+        camera=base or name,
+        link_ld=path.parent / "link.ld",
         model=t["model"],
         toolchain=t["toolchain"],
         cflags=(FENYKL_ROOT / t["cflags"]).read_text().split(),

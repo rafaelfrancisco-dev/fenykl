@@ -92,6 +92,11 @@ void fenykl_log_text(const struct fenykl_log_module *mod, unsigned int level, co
 struct fenykl_log_config {
 	unsigned int flush_ms;	/* flusher period, default 2000 */
 	bool tee;		/* the flusher task copies the console capture into the log */
+	/* records above this level are dropped whatever the module's level (0: none dropped) */
+	uint8_t max_level;
+	/* the file is opened, measured and given its boot header only once a record is queued: a
+	   boot that logs nothing does not touch the card */
+	bool lazy;
 };
 
 #define FENYKL_LOG_EOPEN	(-1)	/* the file could not be opened: records stay queued */
@@ -121,6 +126,8 @@ int fenykl_log_flush(void);
  */
 int fenykl_log_task_start(void);
 void fenykl_log_set_level(struct fenykl_log_module *mod, unsigned int level);
+/* The config's max_level after init (0: none dropped), e.g. from a settings option. CPU0. */
+void fenykl_log_set_max_level(unsigned int level);
 
 struct fenykl_log_stats {
 	uint32_t produced[2];	/* records attempted per ring (ring 1 counts drops too) */

@@ -244,7 +244,7 @@ def test_fw_sprintf_with_eight_variadic_words_builds(tmp_path):
 # ---- capability tables and the shared main plugin ----
 
 MAIN_DIR = sdk.SDK / "projects" / "main"
-BODY_CAPABILITIES = ("afc", "lens", "batt", "shot", "wb_base")
+BODY_CAPABILITIES = ("afgrid", "afc", "lens", "batt", "shot", "wb_base")
 
 
 def test_main_names_no_firmware_symbol():

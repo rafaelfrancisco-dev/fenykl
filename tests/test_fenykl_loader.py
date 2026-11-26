@@ -58,6 +58,12 @@ LOADERS = {
         "0c42be0e6d151e2d28c5a377574ccd182e3de4178d6e5cd8229a2f4d43859b02",
         frozenset({"task_self_end", "fileif_exists", "pwr_wake_input_levels"}),
     ),
+    # sdk/arch/epl8/loader: PEN E-PL8 v1.1, power-button boots only. Not flashed yet.
+    "epl8": Loader(
+        "epl8",
+        "feb8529925b035029004569dd65078a1539e01d7cabe87d597f75255f489cae6",
+        frozenset({"task_self_end", "fileif_exists"}),
+    ),
 }
 
 
@@ -606,6 +612,287 @@ def test_em10ii_loader_in_simulator(name, em10ii_sim_objects, tmp_path):
     )
     assert result.returncode == 0, (
         f"exit status {result.returncode} (see tests/loader_sim_em10ii/check.c, harness.S)\n"
+        f"{result.stdout}{result.stderr}"
+    )
+
+
+# --- PEN E-PL8 simulator -------------------------------------------------------------------------
+
+EPL8 = sdk.target("epl8")
+SIM_EPL8 = Path(__file__).resolve().parent / "loader_sim_epl8"
+# Code (hook, stub, mocks, payload area, harness), the power-on factor and Usr3's stack, the
+# uncached loaded-section mask. CHCTR (0x8070) is in the simulator's default memory 0..0xFFFFF.
+SIM_MEMORY_EPL8 = [
+    "0x7d900000,0x1200000",
+    "0x60600000,0x200000",
+    "0xa0ab0000,0x10000",
+    "0xa0af0000,0x10000",
+    "0xbd9b0000,0x10000",
+]
+# Usr3 0x7DACAFFD after the hooked CALL: ret [d2,d3,a2,a3],20
+EPL8_USR3_TAIL_RET = bytes.fromhex("df f0 14")
+EPL8_SEC1234 = 0x0F
+FACTOR_POWER = 12
+
+
+@dataclass(frozen=True)
+class Epl8Scenario:
+    bin: bytes | None
+    """FENYKL.BIN on the card (None: absent)."""
+    tst: bytes | None = None
+    """FENYKL.TST on the card (None: absent)."""
+    factor: int = FACTOR_POWER
+    """u32 0x606ED210 at the hook."""
+    usb_key: int = USB_NONE
+    """ui_key_get_state(0x400)."""
+    loaded0: int = 0x2F
+    """Loaded-section mask at the hook; it becomes loaded1 after sec_after stub sleeps."""
+    loaded1: int = 0x2F
+    sec_after: int = 1
+    mount_after: int = 0
+    """Task sleeps before the media status reads ready (0 = ready at the start)."""
+    busy_status: int = NOT_MOUNTED
+    remove_result: int = 0
+    exists_after: int = 0
+
+
+def _epl8_accepted(file: bytes | None) -> bool:
+    return (
+        file is not None
+        and payload.check_image(file) is None
+        and payload.parse_header(file).model == payload.model_field(EPL8.model)
+    )
+
+
+def epl8_scenarios(test_payload: bytes) -> dict[str, Epl8Scenario]:
+    good = _image(test_payload, EPL8)
+    tst = _image(test_payload, EPL8, len(good) + 0x40)
+    em10ii = _image(test_payload, EM10II)
+    bad_tst = _with_header(tst, sum=payload.parse_header(tst).sum ^ 1)
+    return {
+        **{name: Epl8Scenario(file) for name, (file, _) in file_cases(test_payload, EPL8).items()},
+        "an E-M10 II image": Epl8Scenario(em10ii),
+        # Boot kinds: only the power button (factor 12) loads.
+        "power button with a cable": Epl8Scenario(good, usb_key=USB_CABLE),
+        "power button, unknown cable state": Epl8Scenario(good, usb_key=USB_UNKNOWN),
+        "no wake bit 0x1000001": Epl8Scenario(good, factor=0x1000001),
+        "cable boot factor 0x400": Epl8Scenario(good, factor=0x400),
+        "card door factor 0x1506": Epl8Scenario(good, factor=0x1506),
+        "factor 0x1901": Epl8Scenario(good, factor=0x1901),
+        "factor 0x2000000": Epl8Scenario(good, factor=0x2000000),
+        "factor 0x100000C": Epl8Scenario(good, factor=0x0100000C),
+        "factor 0": Epl8Scenario(good, factor=0),
+        # Sections and card.
+        "sec1..4 loaded after 5 sleeps": Epl8Scenario(good, loaded0=0x07, sec_after=5),
+        "sec4 loaded on the last try": Epl8Scenario(
+            good, loaded0=0x07, sec_after=SECTRIES - 1
+        ),
+        "sec4 never loaded": Epl8Scenario(good, loaded0=0x27, sec_after=10000),
+        "sec5 bit not needed": Epl8Scenario(good, loaded0=0x0F, loaded1=0x0F),
+        "sec3 missing, sec4 set": Epl8Scenario(good, loaded0=0x0B, sec_after=10000),
+        "valid after 5 sleeps for the mount": Epl8Scenario(good, mount_after=5),
+        "valid, mounted on the last try": Epl8Scenario(good, mount_after=TRIES - 1),
+        "DCF mount running until the last try": Epl8Scenario(
+            good, mount_after=TRIES - 1, busy_status=DCF_MOUNT_RUNNING
+        ),
+        "DCF mount never ends": Epl8Scenario(
+            good, mount_after=10000, busy_status=DCF_MOUNT_RUNNING
+        ),
+        "no card": Epl8Scenario(good, mount_after=10000),
+        "no file": Epl8Scenario(None),
+        # FENYKL.TST.
+        "TST and BIN": Epl8Scenario(good, tst),
+        "TST only": Epl8Scenario(None, tst),
+        "bad TST, BIN": Epl8Scenario(good, bad_tst),
+        "empty TST, BIN": Epl8Scenario(good, b""),
+        "E-M10 II TST, BIN": Epl8Scenario(good, em10ii),
+        "TST not removed, BIN": Epl8Scenario(good, tst, remove_result=-1),
+        "TST still there after the remove, BIN": Epl8Scenario(good, tst, exists_after=1),
+        "TST and bad BIN": Epl8Scenario(_with_header(good, magic=0), tst),
+        "TST, no card": Epl8Scenario(good, tst, mount_after=10000),
+        "TST on a cable boot": Epl8Scenario(good, tst, factor=0x400),
+        "TST, power button with a cable": Epl8Scenario(good, tst, usb_key=USB_CABLE),
+        "TST only, power button with a cable": Epl8Scenario(None, tst, usb_key=USB_CABLE),
+    }
+
+
+def test_epl8_file_cases_agree_with_the_payload_checker():
+    for name, (file, ok) in file_cases(bytes(4), EPL8).items():
+        assert _epl8_accepted(file) == ok, name
+
+
+def epl8_expected(s: Epl8Scenario) -> Em10iiExpected:
+    """The E-PL8 loader's specification as a decision table (levels unused: always 0)."""
+    if s.factor != FACTOR_POWER:
+        return Em10iiExpected()
+    if s.loaded0 & EPL8_SEC1234 == EPL8_SEC1234:
+        stub_sleeps = 0
+    elif s.sec_after < SECTRIES and s.loaded1 & EPL8_SEC1234 == EPL8_SEC1234:
+        stub_sleeps = s.sec_after
+    else:
+        return Em10iiExpected(stub_sleeps=SECTRIES)
+    boot = Em10iiExpected(1, stub_sleeps)
+    if s.mount_after >= TRIES:
+        return replace(boot, task_sleeps=TRIES, status_calls=TRIES)
+    boot = replace(boot, task_sleeps=s.mount_after, status_calls=s.mount_after + 1, keys=1)
+    cable = s.usb_key != USB_NONE
+    paths, opened, removes, exists = ([] if cable else ["TST"]), 0, 0, 0
+    if s.tst is not None and not cable:
+        opened, removes = 1, 1
+        if s.remove_result == 0:
+            exists = 1
+            if s.exists_after == 0 and _epl8_accepted(s.tst):
+                return replace(boot, paths=("TST",), opened=1, removes=1, exists=1, ran=s.tst)
+    paths.append("BIN")
+    opened += s.bin is not None
+    ran = s.bin if _epl8_accepted(s.bin) else None
+    return replace(
+        boot, paths=tuple(paths), opened=opened, removes=removes, exists=exists, ran=ran
+    )
+
+
+@pytest.fixture(scope="module")
+def epl8_sim_objects(tmp_path_factory) -> tuple[Path, list[Path]]:
+    """Return the test payload body and the harness objects."""
+    work = tmp_path_factory.mktemp("loader_sim_epl8")
+    payload_obj = work / "payload.o"
+    payload_elf = work / "payload.elf"
+    payload_bin = work / "payload.bin"
+    _run([EPL8.tool("as"), "-o", str(payload_obj), str(SIM_EPL8 / "payload.S")])
+    _run(
+        [
+            EPL8.tool("ld"),
+            f"-Ttext=0x{EPL8.load + payload.HEADER_SIZE:x}",
+            "-o",
+            str(payload_elf),
+            str(payload_obj),
+        ]
+    )
+    _run(
+        [
+            EPL8.tool("objcopy"),
+            "-O",
+            "binary",
+            "-j",
+            ".text",
+            str(payload_elf),
+            str(payload_bin),
+        ]
+    )
+    objects = [work / "harness.o", work / "check.o"]
+    _run([EPL8.tool("as"), "-o", str(objects[0]), str(SIM_EPL8 / "harness.S")])
+    _run(
+        [
+            EPL8.tool("gcc"),
+            *EPL8.cflags,
+            "-c",
+            str(SIM_EPL8 / "check.c"),
+            "-o",
+            str(objects[1]),
+        ]
+    )
+    return payload_bin, objects
+
+
+def _epl8_scenario_source(scenario: Epl8Scenario, tst: Path, bin_: Path) -> str:
+    expected = epl8_expected(scenario)
+    values = {
+        "factor": scenario.factor,
+        "usb_key": scenario.usb_key,
+        "loaded0": scenario.loaded0,
+        "loaded1": scenario.loaded1,
+        "sec_after": scenario.sec_after,
+        "mount_after": scenario.mount_after,
+        "busy_status": scenario.busy_status,
+        "remove_result": scenario.remove_result & 0xFFFFFFFF,
+        "exists_after": scenario.exists_after,
+        "tst_present": int(scenario.tst is not None),
+        "bin_present": int(scenario.bin is not None),
+        "tst_len": len(scenario.tst or b""),
+        "bin_len": len(scenario.bin or b""),
+        "expect_created": expected.created,
+        "expect_stub_sleeps": expected.stub_sleeps,
+        "expect_task_sleeps": expected.task_sleeps,
+        "expect_status_calls": expected.status_calls,
+        "expect_keys": expected.keys,
+        "expect_fopens": len(expected.paths),
+        "expect_paths": sum(1 << i for i, p in enumerate(expected.paths) if p == "BIN"),
+        "expect_opened": expected.opened,
+        "expect_removes": expected.removes,
+        "expect_exists": expected.exists,
+        "expect_called": int(expected.ran is not None),
+        "expect_size": payload.parse_header(expected.ran).size if expected.ran else 0,
+    }
+    hook, stub = LOADERS["epl8"].patch.edits
+    hook_bytes = ",".join(f"0x{b:02x}" for b in hook.replacement + EPL8_USR3_TAIL_RET)
+    stub_bytes = ",".join(f"0x{b:02x}" for b in stub.replacement)
+    lines = [
+        '\t.section .hook,"ax"',
+        f"\t.byte {hook_bytes}",
+        '\t.section .stub,"ax"',
+        f"\t.byte {stub_bytes}",
+        "\t.data",
+        "\t.balign 4",
+    ]
+    for name, value in values.items():
+        lines += [f"\t.global _scn_{name}", f"_scn_{name}:\t.long {value}"]
+    lines += [
+        "\t.global _scn_tst",
+        f'_scn_tst:\t.incbin "{tst}"',
+        "\t.balign 4",
+        "\t.global _scn_bin",
+        f'_scn_bin:\t.incbin "{bin_}"',
+        "",
+    ]
+    return "\n".join(lines)
+
+
+@needs_toolchain
+@pytest.mark.parametrize("name", list(epl8_scenarios(bytes(4))))
+def test_epl8_loader_in_simulator(name, epl8_sim_objects, tmp_path):
+    payload_bin, objects = epl8_sim_objects
+    scenario = epl8_scenarios(payload_bin.read_bytes())[name]
+
+    tst = tmp_path / "FENYKL.TST"
+    tst.write_bytes(scenario.tst or b"")
+    bin_ = tmp_path / "FENYKL.BIN"
+    bin_.write_bytes(scenario.bin or b"")
+    source = tmp_path / "scenario.S"
+    source.write_text(_epl8_scenario_source(scenario, tst, bin_))
+    scenario_obj = tmp_path / "scenario.o"
+    _run([EPL8.tool("as"), "-o", str(scenario_obj), str(source)])
+    placement = [
+        f"--section-start=.fw.{symbol}=0x{address:x}"
+        for symbol, address in firmware_symbols(LOADERS["epl8"]).items()
+    ]
+    elf = tmp_path / "sim.elf"
+    _run(
+        [
+            EPL8.tool("ld"),
+            "-T",
+            str(SIM_EPL8 / "sim.ld"),
+            *placement,
+            "--orphan-handling=place",
+            "--no-warn-rwx-segments",
+            "-o",
+            str(elf),
+            *map(str, objects),
+            str(scenario_obj),
+        ]
+    )
+    result = subprocess.run(
+        [
+            EPL8.tool("run"),
+            *(arg for region in SIM_MEMORY_EPL8 for arg in ("--memory-region", region)),
+            str(elf),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, (
+        f"exit status {result.returncode} (see tests/loader_sim_epl8/check.c, harness.S)\n"
         f"{result.stdout}{result.stderr}"
     )
 

@@ -25,7 +25,7 @@ void plugin_main(uint32_t load_base, uint32_t image_size)
 	int task = fenykl_log_task_start();
 	struct fenykl_log_stats st;
 
-	fenykl_log_info(&hello_mod, "fenykl hello E-M10II: load base %08x, image size %u, core %u",
+	fenykl_log_info(&hello_mod, "fenykl hello: load base %08x, image size %u, core %u",
 			load_base, image_size, FENYKL_CORE_ID());
 	fenykl_log_info(&hello_mod, "log init %d, flusher task %d", init, task);
 	fw_OlyTaskSleep(HELLO_WAIT_TICKS);

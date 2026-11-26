@@ -1,0 +1,26 @@
+# Olympus PEN E-PL8 with the fenykl-loader firmware (sdk/arch/epl8/loader; sdk/docs/epl8.md), the small
+# payload area the loader reads (32 KiB): start, string, log and cfg libraries, the card gate, the
+# code-hook runtime (hooks.c, CPU0 I-cache only) and the settings rows (lib/ui_epl8.c). Its plugins
+# are the stage 1 sdk/projects/xboot and hello; the body API groups and the HUD are built for the big
+# region (sdk/arch/epl8x). No CPU1 runtime.
+model = "E-PL8"                        # FENYKL.BIN header model field, checked by the loader (<= 8 ASCII chars)
+toolchain = "mn10300-elf"              # <prefix>/bin/<toolchain>-gcc, prefix from `fenykl toolchain path`
+cflags = "toolchain/cflags"            # relative to the fenykl checkout
+isa_check = "toolchain/isacheck/check_isa.py"  # rejects AM33 instructions; the core is MN103 base ISA
+elf_machine = 89                       # EM_MN10300
+load = 0xBD9B0010                      # the loader reads FENYKL.BIN here: uncached alias of the 0xFF padding 0x7D9B0010.. (writes to 0x7D951400..0x7EA49FFF trap)
+max_size = 0x7DF0                      # bytes the loader reads, up to the loader stub at 0x7D9B7E00 (0xBD9B7E00); .bss included
+sdk_hooks = []
+sdk_slots = []
+sdk_cpu1_unproven = []
+capabilities = ["ui"]
+
+# The stock firmware the loader patch (loader/patch.toml) applies to; the image goes into firmware/.
+[stock]
+version = "1.1"
+file = "OLY_E_126_1100_0000_0000.BIN"
+sha256 = "923aab3d8e761c3b4a3108bcc6059b10ff6a9055a0630e0aea8a4707c59daeeb"
+size = 66060288
+# Real load address per block kind; header addresses are not trusted. Block 0's body starts at the
+# entry 0x7D971020 (string pointers in the block land on their strings at this base).
+load_addresses = { main-code-01 = 0x7D971020 }

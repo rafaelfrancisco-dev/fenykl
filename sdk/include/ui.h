@@ -12,7 +12,14 @@
 #include "cfg.h"
 #include "log.h"
 
+#ifndef FENYKL_UI_OPTS_MAX		/* a target with a small payload area may set it smaller */
 #define FENYKL_UI_OPTS_MAX 40u		/* option rows: 41 rows, 6 pages (camera-tested) */
+#endif
+/* Where a group's rows go (struct fenykl_cfg_group .menu). */
+#define FENYKL_UI_MENU_OWN 0u		/* the Fenykl tab */
+#define FENYKL_UI_MENU_EXPOSURE 1u	/* next to the camera's own exposure settings where the body's
+					   part supports it (E-PL8: the end of Custom menu E,
+					   Exp/ISO), else the Fenykl tab */
 #define FENYKL_UI_VALUES_MAX 26u	/* names of one ENUM: the stock style-1 maximum */
 #define FENYKL_UI_CELLS_MAX 128u	/* values of all options together (BOOL 2) */
 

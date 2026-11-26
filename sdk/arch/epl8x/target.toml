@@ -1,0 +1,19 @@
+# PEN E-PL8, big load region: the same camera as epl8 (its runtime, firmware.toml and headers), linked
+# in the sec4 -> sec5 gap 0x7E692000..0x7E700000 of the main code through its uncached alias. The
+# flashed loader does not read this region: the stage-1 plugin sdk/projects/xboot (an epl8 FENYKL.BIN)
+# reads C:\FENYKLX.TST or C:\FENYKLX.BIN there, checks it like the loader and calls it.
+# Evidence for the gap (sdk/docs/epl8.md 4): no decoded instruction operand points into it, and on the
+# body a probe plugin saw it all 0xFF at boot, unchanged for 20 passes, and a pattern intact for 40
+# passes (~3.5 min of use).
+base = "epl8"
+model = "E-PL8X"                       # not the loader's "E-PL8": the flashed loader rejects this image
+toolchain = "mn10300-elf"
+cflags = "toolchain/cflags"
+isa_check = "toolchain/isacheck/check_isa.py"
+elf_machine = 89
+load = 0xBE692000                      # uncached alias of the gap (cached writes to 0x7D951400..0x7EA49FFF trap)
+max_size = 0x6E000                     # to sec5 at 0x7E700000; .bss included
+sdk_hooks = []
+sdk_slots = ["info_panel_create", "info_panel_destroy", "gui_app_message"]
+sdk_cpu1_unproven = ["info_panel_create", "info_panel_destroy", "gui_app_message"]
+capabilities = ["ui", "lens", "hud", "aisomin", "afgrid"]

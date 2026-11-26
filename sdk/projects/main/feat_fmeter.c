@@ -2,10 +2,13 @@
  * main: focus meter: a row of ten cells (main_layout.h)
  * showing the AF statistics' HPF3 of the metered area on an absolute log2 scale (main_fmeter.c).
  * Read-only polling of the statistics DMA buffer every tick, no hook; in MF the SDK's own contrast
- * client (sdk/lib/afc.c) provides the statistics. Drawn from the stock exposure-row cells
- * decoded at start, in the stock scale's joined black bar.
+ * client (sdk/lib/afc.c, bodies with the afc capability) provides the statistics, elsewhere the bar
+ * hides in MF. Drawn from the stock exposure-row cells decoded at start, in the stock scale's
+ * joined black bar.
  */
+#if FENYKL_HAS_AFC
 #include <afc.h>
+#endif
 #include <body.h>
 #include "main.h"
 #include "main_fmeter.h"
@@ -13,10 +16,12 @@
 #define FEAT_FMETER_ROWS_MAX 9u		/* the 9 x 9 grid */
 #define FEAT_FMETER_H3 2u		/* channel: HPF1, HPF2, HPF3 */
 #define FEAT_FMETER_SEC_MS 1000u
+#if FENYKL_HAS_AFC
 #define FEAT_FMETER_KEY_MF 0xFFFF0000u	/* log key of the own client's values */
 /* Own-client gates that hide the bar in MF; the others (half-press, fcs, slots) hold it. */
 #define FEAT_FMETER_MF_HIDE (FENYKL_AFC_G_SNAP | FENYKL_AFC_G_LV | FENYKL_AFC_G_MOVIE | \
 			     FENYKL_AFC_G_DRV | FENYKL_AFC_G_OFF)
+#endif
 
 /* The stock cells (main_layout.h) and their kinds in the bar. */
 #define FEAT_FMETER_CELL_PX (MAIN_LAYOUT_FMETER_CELL_W * MAIN_LAYOUT_FMETER_CELL_H)
@@ -79,7 +84,9 @@ static int feat_fmeter_start(void)
 	struct fenykl_hud_elem *e = &feat_fmeter_st.elem;
 	int r;
 
+#if FENYKL_HAS_AFC
 	fenykl_afc_init();
+#endif
 	r = feat_fmeter_cell(FEAT_FMETER_UNLIT, MAIN_LAYOUT_FMETER_IMG_WHITE,
 			     MAIN_LAYOUT_FMETER_UNLIT);
 	if (!r)
@@ -165,10 +172,14 @@ static void feat_fmeter_read_af(struct main_fmeter_in *in)
 /*
  * MF: the own client (sdk/lib/afc.c) with the snapshot's grid and pattern. Hidden at once when it
  * cannot run here (no snapshot, not stills LV, movie, debug mode, error); a half-press (its detach)
- * or fcs busy holds the bar like the S-AF lock.
+ * or fcs busy holds the bar like the S-AF lock. Without the client: hidden.
  */
 static void feat_fmeter_read_mf(struct main_fmeter_in *in)
 {
+#if !FENYKL_HAS_AFC
+	in->hide = true;
+}
+#else
 	const struct fenykl_afc *a = fenykl_afc_get();
 	const volatile uint32_t *buf = fenykl_afc_dma();
 
@@ -182,6 +193,7 @@ static void feat_fmeter_read_mf(struct main_fmeter_in *in)
 	feat_fmeter_sample(in, buf, a->snap_cols, a->snap_rows, a->snap_pat);
 	feat_fmeter_st.key = FEAT_FMETER_KEY_MF | feat_fmeter_st.area << 8 | a->snap_pat;
 }
+#endif
 
 /* The statistics of this tick; in->fresh false if none. */
 static void feat_fmeter_read(struct main_fmeter_in *in)
@@ -216,7 +228,12 @@ static void feat_fmeter_hide(void)
 static void feat_fmeter_log_sec(void)
 {
 	struct feat_fmeter_state *st = &feat_fmeter_st;
+#if FENYKL_HAS_AFC
 	const struct fenykl_afc *a = fenykl_afc_get();
+	uint32_t calls = a->cb.calls;
+#else
+	uint32_t calls = 0;
+#endif
 	const struct main_fmeter_bar *b = &st->norm.bar;
 
 	if (st->now - st->sec_at < FEAT_FMETER_SEC_MS)
@@ -225,13 +242,18 @@ static void feat_fmeter_log_sec(void)
 	if (fenykl_gui_live_view()) {
 		fenykl_log_dbg(&feat_fmeter_log, "%s values %u cb %u v %u",
 			       fenykl_af_mf() ? "mf" : "af", st->samples - st->sec_samples,
-			       a->cb.calls - st->sec_calls, st->last[FEAT_FMETER_H3]);
+			       calls - st->sec_calls, st->last[FEAT_FMETER_H3]);
+#if FENYKL_HAS_AFC
 		fenykl_log_dbg(&feat_fmeter_log, "  lit %u peak %u gates %03x %s",
 			       b->shown ? b->lit : 0, b->peak, a->gates,
 			       fenykl_afc_state_name[a->sm.state]);
+#else
+		fenykl_log_dbg(&feat_fmeter_log, "  lit %u peak %u area %u key %08x",
+			       b->shown ? b->lit : 0, b->peak, st->area, st->key);
+#endif
 	}
 	st->sec_samples = st->samples;
-	st->sec_calls = a->cb.calls;
+	st->sec_calls = calls;
 }
 
 static void feat_fmeter_tick(void)
@@ -242,7 +264,9 @@ static void feat_fmeter_tick(void)
 	int r;
 
 	st->now += MAIN_TICK_MS;
+#if FENYKL_HAS_AFC
 	fenykl_afc_poll(feat_fmeter_show);
+#endif
 	if (!feat_fmeter_show) {
 		feat_fmeter_hide();
 		return;
@@ -274,19 +298,17 @@ static void feat_fmeter_tick(void)
 
 static void feat_fmeter_stop(void)
 {
+#if FENYKL_HAS_AFC
 	fenykl_afc_end();
+#endif
 	feat_fmeter_hide();
 }
 
-static void feat_fmeter_status(void)
+#if FENYKL_HAS_AFC
+static void feat_fmeter_status_mf(void)
 {
-	const struct feat_fmeter_state *st = &feat_fmeter_st;
 	const struct fenykl_afc *a = fenykl_afc_get();
 
-	fenykl_log_info(&feat_fmeter_log, "samples %u renders %u area %u lit %u", st->samples,
-			st->renders, st->area, st->drawn.lit);
-	if (st->refused)
-		fenykl_log_warn(&feat_fmeter_log, "refused %u", st->refused);
 	fenykl_log_info(&feat_fmeter_log, "mf %s gates %03x attaches %u err %s",
 			fenykl_afc_state_name[a->sm.state], a->gates, a->attaches,
 			fenykl_afc_err_name[a->sm.err]);
@@ -296,6 +318,20 @@ static void feat_fmeter_status(void)
 			a->cb.bad_req, fenykl_afc_other_core(), a->cb.gap_us);
 	fenykl_log_info(&feat_fmeter_log, "  done %u stops by cb %u snaps %u torn %u", a->cb.done,
 			a->cb.cb_stops, a->snaps, a->torn);
+}
+#endif
+
+static void feat_fmeter_status(void)
+{
+	const struct feat_fmeter_state *st = &feat_fmeter_st;
+
+	fenykl_log_info(&feat_fmeter_log, "samples %u renders %u area %u lit %u", st->samples,
+			st->renders, st->area, st->drawn.lit);
+	if (st->refused)
+		fenykl_log_warn(&feat_fmeter_log, "refused %u", st->refused);
+#if FENYKL_HAS_AFC
+	feat_fmeter_status_mf();
+#endif
 }
 
 const struct main_feat feat_fmeter = {

@@ -149,6 +149,8 @@ out:
 void fenykl_log_rec(const struct fenykl_log_module *mod, unsigned int level, const char *fmt,
 		    uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
 {
+	if (flog.cfg.max_level && level > flog.cfg.max_level)
+		return;
 	if (FENYKL_CORE_ID()) {
 		flog_ring1_rec(mod, level, fmt, a0, a1, a2, a3);
 		return;
@@ -167,6 +169,8 @@ void fenykl_log_text(const struct fenykl_log_module *mod, unsigned int level, co
 
 	if (trunc)
 		len = FENYKL_LOG_TEXT_MAX;
+	if (flog.cfg.max_level && level > flog.cfg.max_level)
+		return;
 	if (FENYKL_CORE_ID()) {
 		flog_ring1_text(mod, level, (const uint8_t *)text, len, trunc);
 		return;

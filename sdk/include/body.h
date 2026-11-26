@@ -53,8 +53,8 @@ static inline uint32_t fenykl_power_src(void);
 static inline bool fenykl_power_src_batt(uint32_t src);
 #endif
 
-/* --- afc: the firmware's own contrast client, AF settings and the contrast driver; CPU0 --- */
-#if FENYKL_HAS_AFC
+/* --- afgrid: the firmware's own contrast client's statistics and the AF settings; CPU0 --- */
+#if FENYKL_HAS_AFGRID
 #define FENYKL_AF_AREA_NONE (-1)
 
 /* The firmware client's statistics grid: channels HPF1, HPF2, HPF3, chan_words
@@ -77,6 +77,10 @@ static inline int fenykl_af_target_area(void);
 static inline bool fenykl_af_all_targets(void);
 /* The firmware client's grid into *g; false while it has none (MF, or freed). Values unchecked. */
 static inline bool fenykl_af_grid(struct fenykl_af_grid *g);
+#endif
+
+/* --- afc: the contrast driver, for the own client (lib/afc.c); CPU0. Needs afgrid --- */
+#if FENYKL_HAS_AFC
 
 /*
  * The contrast driver's client protocol, for the own client (lib/afc.c). Also from fenykl_body.h:

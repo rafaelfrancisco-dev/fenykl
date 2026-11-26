@@ -1,4 +1,4 @@
-targets = ["em10ii"]
+targets = ["em10ii", "epl8x"]
 
 # The HUD needs no hook: its elements are GUI widgets (the library's slots).
 
@@ -10,7 +10,9 @@ sources = ["main_fn.c"]
 [capabilities.lens]
 sources = ["feat_focus.c", "feat_dof.c"]
 
-[capabilities.afc]
+# The focus meter reads the firmware's AF statistics (afgrid); in MF it runs the own contrast client
+# where the body has it (afc).
+[capabilities.afgrid]
 sources = ["feat_fmeter.c"]
 
 [capabilities.batt]
@@ -25,3 +27,7 @@ sources = ["act_shot.c"]
 # The R/B swap: no hook, the colour-matrix bases repointed to swapped copies.
 [capabilities.wb_base]
 sources = ["main_rbswap_wb.c", "main_rbswap_base.c"]
+
+# The E-PL8's Auto ISO minimum shutter speed (a code patch of the exposure calculation).
+[capabilities.aisomin]
+sources = ["feat_aisomin.c"]

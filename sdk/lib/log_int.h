@@ -44,7 +44,11 @@ enum flog_kind {
  * run on CPU0. head and tail are free-running counters: a record's slot is
  * counter % FLOG_RING0_RECORDS, its seq the counter's low 16 bits.
  */
+#ifdef FENYKL_LOG_RING0_RECORDS	/* a target with a small payload area (fenykl_target.h) */
+#define FLOG_RING0_RECORDS FENYKL_LOG_RING0_RECORDS
+#else
 #define FLOG_RING0_RECORDS 512u
+#endif
 
 struct flog_ring0 {
 	uint32_t head;		/* records written */
@@ -95,7 +99,11 @@ static inline uint32_t flog_irq_save(void)
 #define FLOG_STAGE_RECORDS 48u
 #define FLOG_BATCH 32u
 #define FLOG_LINE_MAX 320u /* prefix + FENYKL_LOG_TEXT_MAX + CR LF */
+#ifdef FENYKL_LOG_OUT_SIZE	/* a target with a small payload area (fenykl_target.h) */
+#define FLOG_OUT_SIZE FENYKL_LOG_OUT_SIZE
+#else
 #define FLOG_OUT_SIZE 0x1000u
+#endif
 #define FLOG_FMT_ARGS 4u
 #define FLOG_SUBST_SIZE 12u /* "<%08x>" and its NUL */
 #define FLOG_ERR_SIZE 128u

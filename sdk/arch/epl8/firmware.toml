@@ -1,0 +1,618 @@
+# Firmware functions callable from plugins (PEN E-PL8 v1.1 main-code-01 run addresses; the block body
+# starts at 0x7D971020). Format: see sdk/arch/em10ii/firmware.toml. Only what the runtime (lib/start.c,
+# log.c, cfg.c, slots.c, card.c), arch/epl8 and the loader use. Static analysis only: nothing here has
+# run on a camera yet.
+#
+# Call census: every CALL operand form was counted over a linear disassembly of the whole block
+# (objdump -D, call d16/d32); tests/test_fenykl_loader.py repeats the check for the loader's functions
+# with a byte scan.
+#
+# Code sections: the boot part 0x7D971020..0x7D980000 is in RAM when the entry runs; the entry
+# copies 0x7D980000..0x7DA60800 from flash 0x4030F000 at reset (0x7D9711E6). Seven more sections
+# are loaded on demand (table 0x7D9769F4: {end, start, flash, run}; section_load 0x7D991D84,
+# section_wait 0x7D991DEB, loaded mask 0xA0AB24D8):
+#   sec1 0x7DA70000..0x7DB06000  Usr0          sec5 0x7E700000..0x7E80E000  Usr4 (no wait)
+#   sec2 0x7DB50000..0x7DCEE000  Usr0          sec6 0x7E820000..0x7E942800  Usr2
+#   sec3 0x7DD10000..0x7DF94800  Usr1 (Usr3 waits)   sec7 0x7E960000..0x7E996800  Usr5
+#   sec4 0x7DFB0000..0x7E691800  Usr4
+# The kernel (0x7D980000..) has the E-M10 II v1.4 kernel's layout at +0x1D950000 (dly_tsk 0x7D98172B,
+# k_wup_tsk 0x7D988368, tslp_tsk 0x7D987B8B); section 1 matches its sec1 at +0x1D940000 in places
+# (sprintf 0x7DA72595, formatter 0x7DA7121D). Each entry below was still read on this image.
+#
+# This body has three cores (dcache_flush_all selects the bus block of core 0, 1 or 2).
+
+[dbg_puts]
+address = 0x7D972ED9
+saves = ["a2"]
+frame = 0x18
+evidence = "high"
+returns = "void"
+args = ["a const char *s"]
+note = "boot part; ret [a2],24 at 0x7D972F33; all 3251 CALLs use [a2],24; string in A0 (mov a0,a2 first). A first byte 0xFF/0xFE sets/clears the mute half word 0x6048A7AE and prints nothing; while muted nothing is printed. On CPU0 ((0x8050) == 0) the text goes straight to 0x7D972F36; on another core it is queued (OlyQueueWrite 0x7D9B9429, queue id at 0x7D99103E, 128 bytes, no timeout)"
+cores = ["cpu0", "cpu1"]
+cores_evidence = "read: the core test at 0x7D972EDA; from CPU1 the message is queued to CPU0's console and cut to 128 bytes"
+
+[sprintf]
+address = 0x7DA72595
+saves = []
+frame = 0xC
+evidence = "high"
+returns = "void"
+args = ["a char *buf", "a const char *fmt", "..."]
+note = "sec1 (callable after Usr0 loaded it); ret [],12 at 0x7DA725AD; all 2338 CALLs use [],12; buf in A0, fmt at (4,SP), varargs from (8,SP) passed as a pointer to the formatter 0x7DA7121D with mode 1 (the E-M10 II shape). Stock use: 0x7DE813C6 formats '%c:\\%s' then rpc_fopen"
+
+[OlyTaskSleep]
+address = 0x7D9B990E
+saves = ["d2"]
+frame = 0x8
+evidence = "high"
+returns = "int"
+args = ["d int ticks"]
+note = "entry copy; log name 'OlyTaSS'; ret [d2],8 at 0x7D9B9927; all 277 CALLs use [d2],8; clr d2, D0 = ticks to dly_tsk 0x7D98172B, returns 0 or -1 when the kernel result is negative. Tick length not measured on this body"
+
+[OlyTaskCreate]
+address = 0x7D9B9C8C
+saves = ["d2", "d3", "a2", "a3"]
+frame = 0x34
+evidence = "high"
+returns = "int"
+args = [
+    "a const char *name",
+    "a fw_task_entry entry",
+    "d int mode",
+    "d int exinf",
+    "d int priority",
+    "d unsigned stack_size",
+    "a void *stack_base",
+]
+note = "entry copy; log names 'acre_Task1'/'acre_Task2'; ret [d2,d3,a2,a3],52 at 0x7D9B9DEA (only RET); all 10 CALLs use [d2,d3,a2,a3],52. A0 name, A1 entry, D0 mode (2 = create and start: sta_tsk 0x7D9807DD), D1 exinf, priority u16 at (0x38,sp) = caller (4,SP), stack size (0x3C,sp) = (8,SP), stack base (0x40,sp) = (12,SP), all to cre_tsk 0x7D9806D3. No priority remap (the E-M10 II remaps 8..11). Fills the stack with 0xDEADBEEF except its top 8 words (0x7D9B9DA7). Returns the task id or -1"
+
+[tslp_tsk]
+address = 0x7D987B8B
+saves = ["d2", "d3", "a2", "a3"]
+frame = 0x14
+evidence = "high"
+returns = "int"
+args = ["d int timeout"]
+note = "kernel k_tslp_tsk, no Oly wrapper: ret [d2,d3,a2,a3],20 at 0x7D987C43; all 16 CALLs use [d2,d3,a2,a3],20. -25 (E_CTX) when the KCB +0x10 context byte is set, -17 (E_PAR) below -1; takes one queued wakeup (TCB +0x15, returns 0), -50 at timeout 0, waits forever at -1, else ticks + 1 with wait reason 1 (0x7D9845B7(tcb, 1)), returns TCB +0x40 (0 woken, -50 timed out)"
+
+[OlyTaskWakeup]
+address = 0x7D9B98B6
+saves = ["d2", "d3"]
+frame = 0xC
+evidence = "high"
+returns = "int"
+args = ["d int id"]
+note = "entry copy; log name 'OlyTaWu'; ret [d2,d3],12 at 0x7D9B98DF; all 5 CALLs use [d2,d3],12 with D0 = id; exth d0, k_wup_tsk 0x7D988368; 0 or -1 with an error print. 0x7D9B98E2 is the variant through 0x7D982464 (1 CALL)"
+
+[malloc]
+address = 0x7D973107
+saves = []
+frame = 0x4
+evidence = "high"
+returns = "void *"
+args = ["d unsigned size"]
+note = "boot part scheap_alloc; ret [],4 at 0x7D973143; all 557 CALLs use [],4; size in D0, result in A0. Size classes <= 0x80, <= 0x800, <= 0x4000 (pool descriptors 0x7D97334D, 0x7D9734B5, 0x7D973405 to 0x7D9732E7); size > 0x4000 prints 'scheap_alloc: Size Over :' and returns NULL"
+
+[free]
+address = 0x7D973146
+saves = []
+frame = 0x4
+evidence = "high"
+returns = "void"
+args = ["a void *p"]
+note = "boot part scheap_free; ret [],4 at 0x7D9731A0; all 582 CALLs use [],4; pointer in A0, pool chosen by address range (0x60001FC0..0x600AFFC0, 0x60367000..0x6047F800, 0x600B8540..0x602BA540); anything else, NULL included, prints 'scheap_free: not allocated pointer :' and returns"
+
+# Interrupt and cache primitives.
+
+[psw_get]
+address = 0x7D9BD4B7
+saves = []
+frame = 0x0
+evidence = "high"
+returns = "unsigned"
+args = []
+note = "entry copy; mov psw,d0; retf [],0 at 0x7D9BD4B9; its 1 CALL (0x7D9C2399) uses [],0"
+cores = ["cpu0", "cpu1"]
+cores_evidence = "per core: reads the executing core's PSW"
+
+[irq_disable_all]
+address = 0x7D9BD487
+saves = []
+frame = 0x0
+evidence = "high"
+returns = "void"
+args = []
+note = "entry copy; and 0xF7FF,psw; nop; retf [],0 at 0x7D9BD48C; its 1 CALL (0x7D9D7F06) uses [],0; clears PSW.IE"
+cores = ["cpu0", "cpu1"]
+cores_evidence = "per core: masks the executing core's interrupts only"
+
+[irq_mask_restore]
+address = 0x7D9BD4B0
+saves = []
+frame = 0x0
+evidence = "high"
+returns = "void"
+args = ["d unsigned psw"]
+note = "entry copy; mov d0,psw; nop; nop; retf [],0 at 0x7D9BD4B4; its 1 CALL (in irq_unlock 0x7D9D7EB2) uses [],0"
+cores = ["cpu0", "cpu1"]
+cores_evidence = "per core: sets the executing core's PSW"
+
+[irq_lock]
+address = 0x7D9D7E68
+saves = ["d2"]
+frame = 0x8
+evidence = "high"
+returns = "unsigned"
+args = ["d unsigned level"]
+note = "entry copy; ret [d2],8 at 0x7D9D7EAE; all 491 CALLs use [d2],8. PSW.IM = level if lower (0x7D9BD48F); returns the old PSW. After kernel start ((0x8FF003FC) == 0x77777777) and outside an ISR/dispatch-disabled state it calls dis_dsp 0x7D9816CB first and sets bit 31 of the cookie. Level 0 masks all maskable interrupts"
+cores = ["cpu0", "cpu1"]
+cores_evidence = "per core: PSW and dis_dsp of the executing core (same code as the E-M10 II)"
+
+[irq_unlock]
+address = 0x7D9D7EB1
+saves = ["d2"]
+frame = 0x8
+evidence = "high"
+returns = "void"
+args = ["d unsigned cookie"]
+note = "entry copy; ret [d2],8 at 0x7D9D7EE2; all 516 CALLs use [d2],8; PSW = cookie (0x7D9BD4B0), then ena_dsp 0x7D9817B3 if bit 31 is set and the kernel runs"
+cores = ["cpu0", "cpu1"]
+cores_evidence = "per core: as irq_lock"
+
+[dcache_flush_all]
+address = 0x7D9CF33E
+saves = ["d2"]
+frame = 0x8
+evidence = "high"
+returns = "void"
+args = []
+note = "entry copy; ret [d2],8 at 0x7D9CF402; all 7 CALLs use [d2],8. CHCTR (0x8070) &= ~2, wait for bit 3 clear, 0x400 dummy word reads at 0x28A00000 and 0x28A80000, bit 0x10 of the core's bus block (0x98100000 / 0x98100400 / 0x98100800 by (0x8050)) set and waited for, CHCTR |= 0x20, CHCTR |= 2: the E-M10 II sequence. No interrupt masking inside (callers bracket it with irq_lock(0))"
+cores = ["cpu0", "cpu1"]
+cores_evidence = "read: CHCTR is the executing core's register and the bus block is chosen by (0x8050)"
+
+# --- keys ---
+
+[ui_key_get_state]
+address = 0x7DABB75D
+saves = ["d2", "d3", "a2"]
+frame = 0x18
+evidence = "high"
+returns = "unsigned"
+args = ["d unsigned code"]
+note = "sec1; all 111 CALLs use [d2,d3,a2],24. D0 = key code. Key name table 0x7DB10000.. ({code, name} pairs): 0xC Powr, 4 OK, 0x400 UsbC, 0x500 Vido, 0x501 Hdmi, 0x1506 MdaC. Usr1 0x7DACAC90 calls it with 0x400 next to the power-on factor checks for 12 and 0x400 and treats 0 as the cable (as the E-M10 II's 0 = active, 1 = inactive). Return values not measured on this body"
+
+# --- card file I/O (fileif.c client wrappers, sec3; RPC command in D1, as on the E-M10 II) ---
+# FILECLBK (task 0x11) is started by Usr3 (0x7DACB61F) and sec3 is loaded by Usr1 and waited for by
+# Usr3: callable after Usr3 started FILECLBK.
+
+[rpc_fopen]
+address = 0x7DE81C85
+saves = []
+frame = 0x4
+evidence = "high"
+returns = "void *"
+args = ["a const char *path", "a const char *mode"]
+note = "sec3; clr d0; call fopen_opt 0x7DE82B68,[d2,d3,a2,a3],44 (RPC cmd 0x10001); ret [],4 at 0x7DE81C8B; all 48 CALLs use [],4. Returns A0 = FILE* or 0 (stock 0x7DE813DA tests A0)"
+
+[rpc_fclose]
+address = 0x7DE81C8E
+saves = ["d2", "a2", "a3"]
+frame = 0x10
+evidence = "high"
+returns = "int"
+args = ["a void *fp"]
+note = "sec3; RPC cmd 0x10002; ret [d2,a2,a3],16 at 0x7DE81D08; all 63 CALLs use [d2,a2,a3],16"
+
+[rpc_fwrite]
+address = 0x7DE81D0B
+saves = ["d2", "d3", "a2", "a3"]
+frame = 0x18
+evidence = "high"
+returns = "int"
+args = ["a const void *buf", "d unsigned size", "d unsigned n", "a void *fp"]
+note = "sec3; RPC cmd 0x10003; ret [d2,d3,a2,a3],24 at 0x7DE81D97; all 36 CALLs use [d2,d3,a2,a3],24; packing as rpc_fread"
+
+[rpc_fread]
+address = 0x7DE81E17
+saves = ["d2", "d3", "a2", "a3"]
+frame = 0x18
+evidence = "high"
+returns = "int"
+args = ["a void *buf", "d unsigned size", "d unsigned n", "a void *fp"]
+note = "sec3; RPC cmd 0x10005; ret [d2,d3,a2,a3],24 at 0x7DE81EA3; all 33 CALLs use [d2,d3,a2,a3],24; A0 buf, D0 size, D1 n, A1 fp, as on the E-M10 II"
+
+[rpc_fremove]
+address = 0x7DE8204E
+saves = ["d2", "a2", "a3"]
+frame = 0x18
+evidence = "medium"
+returns = "int"
+args = ["a const char *path"]
+note = "sec3; RPC cmd 0x1000A; ret [d2,a2,a3],24 at 0x7DE8206D and 0x7DE820E6; all 13 CALLs use [d2,a2,a3],24. 0 = removed is inferred from the E-M10 II convention"
+
+[fileif_fseek]
+address = 0x7DE81F10
+saves = ["d2", "d3", "a2", "a3"]
+frame = 0x14
+evidence = "medium"
+returns = "int"
+args = ["a void *fp", "d int offset", "d unsigned whence"]
+note = "sec3; RPC cmd 0x10008; ret [d2,d3,a2,a3],20 at 0x7DE81F81; all 26 CALLs use [d2,d3,a2,a3],20. Whence numbering not read on this body (E-M10 II: 2 = from the start, 0 = current, 1 = end)"
+
+[fileif_get_media_status]
+address = 0x7DE829C9
+saves = ["d2", "a2"]
+frame = 0xC
+evidence = "high"
+returns = "unsigned"
+args = ["d unsigned drive"]
+note = "sec3; ret [d2,a2],12 at 0x7DE82A45; all 23 CALLs use [d2,a2],12; drive 0 calls 0x7DE8FE03 directly (RPC cmd 0x2000F otherwise). Bits: 0x100 FAT mounted (fat_mounted[drive] == 1, 0x7DE705BE), 0x4 / 0x8 last mount error 0xE08 / other, 0x4000 DCF mount running (0x7DE6A33B), 0x1000 / 0x2000 mount steps, 0x10 / 0x2 write refused, 0x600 always; 1 alone from the early exit at 0x7DE8FE3D"
+
+[data.fat_mounted]
+address = 0xA0AF1528
+type = "u16"
+evidence = "high"
+note = "fat_mounted[drive] (u16 per drive, uncached alias): 0x7DE705C6 reports 0x100 when it is 1"
+
+[data.dcf_mount_running]
+address = 0xA0AF1004
+type = "u16"
+evidence = "high"
+note = "bit n = DCF mount sequence running on drive n (n < 2): 0x7DE6A33B tests it and fileif_get_media_status reports 0x4000. Read directly because fileif_get_media_status(0) from the FENYKL task was suspected of restarting the camera (sdk/docs/epl8.md 3)"
+
+# Data: firmware addresses the SDK uses as values (`FW_<NAME>`).
+
+# --- address map ---
+
+[data.dram_start]
+address = 0x60000000
+type = "bound"
+evidence = "medium"
+note = "start of the cached DRAM window, as on the E-M10 II (uncached alias by (a & 0x3FFFFFFF) | 0x80000000): scheap pools from 0x60001FC0 (free 0x7D973146), .data at 0x6048A540 written through 0xA048A540 (entry 0x7D9711FF)"
+
+[data.dram_end]
+address = 0x80000000
+type = "bound"
+evidence = "medium"
+note = "end of the cached DRAM window: the entry copies 0x40000 bytes of adjustment data to 0xBFF8A000 (0x7D97133C), i.e. 0x7FF8A000..0x7FFCA000 cached. Installed DRAM size not proven"
+
+[data.timer_now]
+address = 0x98900074
+type = "u32 MMIO"
+evidence = "medium"
+note = "free-running 30-bit down counter: 0x7D972D7E returns 0x3FFFFFFF - (0x98900074) (wrapper 0x7D972D76, 381 CALLs [],4; FIRMUP_CLI times its run with it). Rate not measured on this body (E-M10 II: about 1 MHz)"
+
+[data.main_code_start]
+address = 0x7D971020
+type = "bound"
+evidence = "high"
+note = "first byte of main-code-01 (the entry at its run address)"
+
+[data.main_code_end]
+address = 0x7E996800
+type = "bound"
+evidence = "high"
+note = "end of sec7, the last code section of the table 0x7D9769F4. The range includes never-loaded holes (0x7DA60800.., 0x7DB06000.., 0x7DCEE000.., 0x7DF94800.., 0x7E691800.., 0x7E80E000.., 0x7E942800..) and sections loaded on demand"
+
+[data.sec6_start]
+address = 0x7E820000
+type = "bound"
+evidence = "high"
+note = "run address of sec6 (bit 5 of section_loaded). lib/log.c uses it with bit 5: on this body sec7 (0x7E960000.., bit 6, loaded by Usr5) also lies above it and is not covered by that test. No watch range of the DBGS unit covers these holes, so an early read returns stale RAM instead of faulting"
+
+[data.section_loaded]
+address = 0xA0AB24D8
+type = "u8"
+evidence = "high"
+note = "loaded mask of the on-demand sections: bit n-1 = section n. Only writer: section_wait 0x7D991DEB (`movbu d0,(0xA0AB24D8)` at 0x7D991E44, d0 |= 1 << (pending - 1)); reader 0x7D991D6C. A section requested without a later wait for it (sec5 by Usr4) may never get its bit"
+
+[data.poweron_factor]
+address = 0x606ED210
+type = "u32"
+evidence = "high"
+note = "power-on factor: the key code of the wake source (key_standby_off_factor, written by 0x7DABBF8E..0x7DABC09C): 12 power button (key 0xC Powr), 0x400 USB cable, 0x1506 card door; 0x1000001 when no wake bit is set; 4094 -> 0x1901, 4093 -> 0x2000000. Getter 0x7DABBA5F (Usr1 'onfact:'). CPU0 reads it through the cached alias"
+
+[data.core_id]
+address = 0x8050
+type = "u32"
+evidence = "high"
+note = "core id of the executing core (abs16 per-core register; dbg_puts 0x7D972EDA, dcache_flush_all 0x7D9CF37C)"
+
+[data.chctr]
+address = 0x8070
+type = "u16 MMIO"
+evidence = "high"
+note = "CHCTR, the executing core's cache control (16-bit accesses): ICEN 1, DCEN 2, DCBUSY 8, ICINV 0x10, DCINV 0x20 (entry 0x7D9710F9 ors 3; dcache_flush_all 0x7D9CF33E..0x7D9CF3FF). ICBUSY 4 is inferred as on the E-M10 II"
+
+[data.uart_tee_buf]
+address = 0xA0A5CAB4
+type = "u8 []"
+evidence = "high"
+note = "uart_putchar 0x7D9BD0EA's capture buffer: stores each character at 0xA0A5CAB4[count] while uart_tee_state1 < 2 and count < 767"
+
+[data.uart_tee_count]
+address = 0x8FF00084
+type = "u16"
+evidence = "high"
+note = "bytes in uart_tee_buf, incremented at 0x7D9BD11E; 0x7D9BD0C4 copies it to the per-channel counts 0x8FF00080 + 2 * channel"
+
+[data.uart_tee_state1]
+address = 0x8FF0007E
+type = "u8"
+evidence = "high"
+note = "uart_state[1] (states at 0x8FF0007D + channel): capture runs only while it is < 2; written at 0x7D9BCE3D and 0x7D9BD0D4 (2)"
+
+# --- Custom menu tab E rows (lib/ui_epl8.c): the menu code and tables are sec4 (Usr4), in the watch
+# unit no-write range, written through the uncached alias. Read by hand in the 1.1 image (sdk/docs/epl8.md
+# 6); the table addresses are in lib/ui_epl8.c with their readers.
+
+[callbacks.menu_row]
+entry = "calls"
+evidence = "high"
+returns = "int"
+args = ["a void *actuator"]
+note = "fn of an L1 record {u32 kind, u16 row, u16 0, u32 fn} (actuator +0x5C/+0x60, copied from config +0xC/+0x10 by 0x7E2B7939..0x7E2B7942): the OK handler 0x7E2B8204 (event 0x900C), with no OK-table match at level 1 (0x7E2B8229..0x7E2B8233), matches the row id at record +4 (0x7E2B8271..0x7E2B8276), stores fn at actuator +0x78 and enters it with `calls (a1)` at 0x7E2B8287, A0 = the actuator, result ignored, instead of 0x7E2B94C9 + menu_picker_create (0x7E2B828E..0x7E2B82A6); the level +0x4C is incremented either way (0x7E2B82A9..0x7E2B82AE). Also the per-id init of the option picker at +0x2C: the constructor enters it with calls at 0x7E2FD996 and the stock handler at 0x7E2FEBC1 / 0x7E2FEBDE, A0 = picker"
+
+[callbacks.menu_picker]
+entry = "calls"
+evidence = "high"
+returns = "unsigned"
+args = ["a void *picker", "d unsigned code", "d unsigned param"]
+note = "the option picker handler word +0x48: its class slot (vtable 0x7E6128B4 word 17) 0x7E2FE991 is `add -4,sp; mov (72,a0),a1; calls (a1); ret [],4`, A0 = picker, D0 = event, D1 = param. Stock handler 0x7E2FEB66 (movm [d2,a2,a3], ret [d2,a2,a3],16 at 0x7E2FEBED): 0x900C / 0x972B call the setting controller with values[cur] (+0x5C, +0x54) and return 2, 0x900E returns 3, 0x971D with param 0x214 runs the init (+0x2C if set, else 0x7E2FDA01), other 0x971D runs it keeping the cursor +0x54; else returns 0"
+
+[menu_picker_create]
+address = 0x7E2F8738
+saves = ["d2", "d3", "a2"]
+frame = 0x10
+evidence = "high"
+returns = "void *"
+args = ["a const void *key", "d unsigned kind"]
+note = "sec4; ret [d2,d3,a2],16 at 0x7E2F8772; the OK handler calls it with [d2,d3,a2],16 at 0x7E2B829D, A0 = a key whose u16 +0 is the setting id, D0 = the level-2 kind; the result goes to actuator +0x58 (kind to +0x50). Zeroes 0x604A0514/0x604A0518, calls the factory of kind D0 from the 11 {kind, fn} records at 0x7E60D45C (kind 0 = 0x7E2FD888: malloc 128, constructor 0x7E2FD8CF) with A0 = key, clears +0x1C, +0x20, +0x22 of the result. The option picker constructor 0x7E2FD944 copies the 7 handlers of 0x604A0F64 to +0x30..+0x48, sets +0x2C from the 94 {u16 id, fn} records at 0x7E611D28 and runs it, or the stock init 0x7E2FDA01: n u16 +0x52 from the controller, u16 disabled[] +0x58 and u32 values[] +0x5C from malloc (via 0x7E227D34), cursor u16 +0x54, first/last selectable u32 +0x64/+0x68; +0x60 and +0x78 are 1 for ids in the lists 0x7E61196C (83) and 0x7E612534 (106). GUI task"
+
+# ======================================================================================================
+# --- Lens: the body.h lens group (fenykl_body.h), E-PL8 1.1 (sdk/docs/epl8.md 7) ---
+# The lens code of sec1 has the E-M10 II's shape: lens_info_get(n) 0x7DA8DD47 ([d2],8, 125 CALLs)
+# returns the lens record for n = 0 (word 0xA0A9BAFC) when the attach word of n is non-zero, else 0.
+# The record pointer is stored once, by 0x7DA8DC7D: (0xA0A9BB00 + 0x3F) & ~0x3F = 0xA0A9BB00.
+
+[lens_focal_length_now]
+address = 0x7DAAFC66
+saves = []
+frame = 0x4
+evidence = "high"
+returns = "unsigned"
+args = []
+note = "sec1; ret [],4 at 0x7DAAFC7B; both CALLs (0x7DAB01F5, 0x7DAB0204 in the focal-info getter 0x7DAB01D4 that api 'Get_ActualFocalLength' 0x7DC1BA80 calls) use [],4 and store D0 with movhu. clr d0; lens_info_get(0); 0 without a lens (no dereference), else 0x7DAAFC7E(record + 4): the E-M10 II's lens_focal_length_now 0x60171AE1 instruction for instruction"
+
+[data.lens_attached]
+address = 0xA0A9B874
+type = "u16"
+evidence = "high"
+note = "attach word of lens 0 (u16 per lens): read by 0x7DA8788F, the predicate of lens_info_get (0x7DA8DD4E) and of api_rec_Get_LensConnection 0x7DC1939E (through lens_info_get(0)); 0 = no electronic lens. Stores: movhu d0 at 0x7DA83898, 0x7DA83FB2, 0x7DA84110, 0x7DA84686.. (lens setup/detach paths)"
+
+[data.lens_obj_dst]
+address = 0xA0A9BB0C
+type = "u32"
+evidence = "high"
+note = "object (focus) distance in mm, 0xFFFFFFFF = infinity: lens record + 0xC. Writer 0x7DA8F2D2..0x7DA8F305 in the lens status parser: raw le16 (0x7DAB16E1), then raw * 5 (asl2 + add) or -1 for 0xFFFF, the E-M10 II encoding of lens_obj_dst (M_STATUS_LV). Not seen on the body yet"
+
+[data.av_effect]
+address = 0xA0A9BB10
+type = "u16"
+evidence = "medium"
+note = "lens record + 0x10, the E-M10 II's live iris word; scale unknown, for logs only. Not traced on this body"
+
+[data.ae_still]
+address = 0x6078903C
+type = "exp_cal_still[still] copy (64 bytes)"
+evidence = "high"
+note = "the still-exposure function 0x7DEA1C2B..'s output, memcpy 64 at 0x7DEA1FAE (a read-only probe): s16 APEX x 256 bv +0, tv +2, sv +4, av +0xA, tv_th +0x32; +0x20 a focal length in mm (the probe: 24..44). On the body av steps by 85 (1/3 EV) between 1273 (f/5.6) and 2304 (f/22) in P and A: the shooting aperture"
+
+# ======================================================================================================
+# --- GUI widget toolkit: native items on the live-view info panel (lib/hud_epl8.c), E-PL8 1.1 ---
+# The E-M10 II toolkit (its firmware.toml) in sec4, found by structure (sdk/docs/epl8.md 8). App vtable
+# 0x7E4CDED0 (ctor 0x7E27AADE, getter 0x7E2752D2 -> data.gui_app): +0x198 OnMessage 0x7E27AB08
+# (0x7FFF -> -1, 0x1950, else the dispatcher 0x7E284263), +0x2FC the widget factory, +0x300 the
+# show-panel method 0x7E278BD7 (switch on the panel id, type 0x6000 + id; the new panel is attached
+# through vt+0x94, swapped into app + 0x19C by 0x7E25061C, then the old one gets vt+0x98 and vt[0]).
+# Panel id 10, type 0x600A -> 0x7E275B14: 1712-byte object, ctor 0x7E2D1982, vtable 0x7E58D190.
+
+[gui_widget_create]
+address = 0x7E2752E9
+saves = ["d2", "a2", "a3"]
+frame = 0x18
+evidence = "high"
+returns = "void *"
+args = ["a void *app", "d unsigned type", "d uint32_t parent", "a const void *record"]
+note = "sec4, widget factory, app vt+0x2FC (word 0x7E4CE1CC = 0x7E2752E4, its movm entry); the CALLs (info panel OnCreate 0x7E2D1A5D, show-panel 0x7E279876/0x7E279891) enter at 0x7E2752E9 with [d2,a2,a3],0x18. Pool from parent->vt[0xF8] (0x7E2752F8), the u16 type looked up in the hash table 0x7E4CCC90 ({type, fn} x 256), tail jump; common exit 0x7E278BCF. 0x8003 -> 0x7E27546E: gui_alloc(300), image ctor 0x7E288502, load 0x7E288837(w, record). D0 = type, D1 = parent, A1 = record (stored at (4,sp)); A0 at entry unread. GUI task only"
+
+[gui_container_append]
+address = 0x7E2533FC
+saves = ["a2"]
+frame = 8
+evidence = "high"
+returns = "int"
+args = ["a void *container", "a void *child"]
+note = "sec4; the info panel's OnCreate calls it after each create (0x7E2D1A68, [a2],8, A0 = panel, A1 = widget) before the widget's vt+0x94, as the E-M10 II's gui_container_append. GUI task only"
+
+[gui_image_set_handle]
+address = 0x7E289120
+saves = ["d2", "d3", "a2", "a3"]
+frame = 0x18
+evidence = "high"
+returns = "void *"
+args = ["a void *widget", "a void *handle", "d unsigned index"]
+note = "sec4, image widget; body 0x7E28911B (movm), entered at 0x7E289120 by its one CALL 0x7E36C261 ([d2,d3,a2,a3],0x18); ret at 0x7E28917B. A1 stored at widget + 0xAC + 4 * extbu(D0) (0x7E289125..0x7E289132), the old handle returned in A0; invalidates (0x7E28917E, 0x7E2554CF, 0x7E24F4DB) when the draw mode (0x7E28860D) is 2, the index is the shown one (+0x84) and a handle is set. DrawContent reads the handle at 0x7E288AC5/0x7E288C14 and draws from the image list when it is 0. GUI task only"
+
+[gui_post]
+address = 0x7E37ED48
+saves = ["a2"]
+frame = 0x40
+evidence = "high"
+returns = "int"
+args = ["d unsigned code"]
+note = "sec4; ret [a2],0x40 at 0x7E37ED6E; all 246 CALLs use [a2],0x40 (callers clear D1, which becomes the event parameter; the HUD event ignores it). exthu D0; target 0 (A0, A1 = 0); the event builder 0x7E24735F ({code, 0xFFFE, target, D1, A1}, 28 bytes) and the post 0x7E24738B (D0 = 0) as the E-M10 II's 0x6092E234 / GESetEvent. Called from the plugin task as on the E-M10 II [inferred]"
+
+[gpi_get_glyph]
+address = 0x7E24A515
+saves = ["d2", "d3", "a2", "a3"]
+frame = 0x14
+evidence = "high"
+returns = "void"
+args = ["a const unsigned short *key", "a void *out"]
+note = "sec4; ret [d2,d3,a2,a3],0x14 at 0x7E24A57A; both CALLs (0x7E249951, 0x7E24B17F) use [d2,d3,a2,a3],0x14. key in A0 = {u16 font_id, u16 size_key, u16 char} (movhu (a0) / (2,a0) / (4,a0)), out in A1 = {u16 w, u16 h, bitmap*}; font_id < 10: legacy path 0x7E24A606; else the lookup 0x7E24A61C (codes 0xA000..0xA10F from the common icon table *0x607B2390, others from the glyph list at *gpi_font_res + 4, records ending at font id 0x93); w = h = 0, bitmap 0 when not found. The E-M10 II body"
+
+[callbacks.gui_panel_create]
+entry = "calls"
+evidence = "high"
+returns = "int"
+args = ["a void *panel"]
+note = "container vt+0x1A8 (OnCreate), A0 = panel; the info panel's 0x7E2D1A34 (movm [d2,d3,a2,a3]) builds its 136 widgets from the record array 0x604AACE0[1..136] and returns 1"
+
+[callbacks.gui_obj_method]
+entry = "calls"
+evidence = "high"
+returns = "void"
+args = ["a void *obj"]
+note = "a widget/container method without arguments, e.g. vt+0x98 (destroy): show-panel calls old->vt[0x98] at 0x7E279964, A0 = the old panel"
+
+[callbacks.gui_attach]
+entry = "calls"
+evidence = "high"
+returns = "void"
+args = ["a void *obj", "a void *parent"]
+note = "widget vt+0x94 after the append: the info panel's OnCreate calls w->vt[0x94] at 0x7E2D1A7C, A0 = widget, A1 = panel"
+
+[callbacks.gui_on_message]
+entry = "calls"
+evidence = "high"
+returns = "int"
+args = ["a void *obj", "d unsigned code", "d unsigned p1", "a void *p2"]
+note = "object vt+0x198 (OnMessage), D0 = event code; -1 = not handled. The app's is 0x7E27AB08"
+
+[slots.info_panel_create]
+address = 0x7E58D338
+callback = "gui_panel_create"
+expected = 0x7E2D1A34
+cpu1 = "unproven"
+cpu1_evidence = "static only: the panel is created by the app's show-panel method (GUI task), as on the E-M10 II"
+note = "word +0x1A8 of the live-view info panel vtable 0x7E58D190 (type 0x600A, panel id 10); the only pointer to 0x7E2D1A34. sec4 (watch unit no-write range: lib/slots.c writes it through the uncached alias, FENYKL_SLOT_UNCACHED)"
+
+[slots.info_panel_destroy]
+address = 0x7E58D228
+callback = "gui_obj_method"
+expected = 0x7E2840B0
+cpu1 = "unproven"
+cpu1_evidence = "static only: called as old->vt[0x98] from show-panel (GUI task)"
+note = "word +0x98 of the info panel vtable 0x7E58D190; 0x7E2840B0 is shared with other panel vtables (this slot changes the info panel only)"
+
+[slots.gui_app_message]
+address = 0x7E4CE068
+callback = "gui_on_message"
+expected = 0x7E27AB08
+cpu1 = "unproven"
+cpu1_evidence = "static only: the GUI loop's dispatch (GUI task)"
+note = "word +0x198 of the GUI app vtable 0x7E4CDED0; the only pointer to 0x7E27AB08"
+
+[data.gui_app]
+address = 0x60495408
+type = "u32 -> app object"
+evidence = "high"
+note = "GUI app object: getter 0x7E2752D2 (mov (0x60495408),a0), setter 0x7E2752DB. +0x19C = the panel object on screen (0x7E25061C swaps it; first word its vtable, 0x7E58D190 = live-view info panel), +0x4C s16 rects per record (vt+0x2B8 0x7E2527DF), +0x4E s16 the rect used (vt+0x2B4 0x7E2527D8)"
+
+[data.gui_info_iso_record]
+address = 0x7E58AF20
+type = "0x58-byte widget record"
+evidence = "high"
+note = "the info panel's ISO item (record 41 of the 136-pointer table at .data 0x6049ACE4): type 0x8003, id 0x8D, rect (19, 206, 50, 38), flags 0x50009, layer 2, mode 2, count 1, image list 0x7E5888FC {0xFFFF, 0, 0, 0, 0, 0, 310, 0} (the E-M10 II ISO item's), +0x3C 0x7E58890C"
+
+[data.gpi_font_res]
+address = 0x607B2394
+type = "u32 -> font resource"
+evidence = "high"
+note = "per-language font resource; +4 -> glyph list (lookup 0x7E24A657: mov (0x607b2394),a3; inc4 a3; records end at font id 0x93). Only store: 0x7E387F44 in the language-resource loader"
+
+[data.gui_image_table]
+address = 0x604A03F0
+type = "u32 -> u32 [id] -> struct gui_image"
+evidence = "high"
+note = "set by the language-resource loader at 0x7E38801B from common_res + 0x10 (common_res 0x607B2390, stored at 0x7E388012); 0 in .data. Image fonts .data 0x604A040C[n]: font 14 (0x7E5FEEE8) '-' 1120, '1'..'9' 1121..1129, '0' 1130, ':' 1131, '+' 1132; font 25 '.' 1871: the E-M10 II ids"
+
+# ======================================================================================================
+# --- AF statistics read path (body.h afgrid group; sdk/docs/epl8.md 9). Read-only: fcs's (the FCS_MOVIE
+# task's contrast AF) own statistics buffer and grid, take_focus, the AF target property. Every entry
+# read by hand in the 1.1 main code; layouts as on the E-M10 II 1.4 (arch/em10ii/firmware.toml,
+# Contrast driver client). The own contrast client (lib/afc.c, MF) is not ported to this body.
+
+[data.take_focus_ptr]
+address = 0xA0AB26E0
+type = "u32 -> take_focus"
+evidence = "high"
+note = "take_focus (0xA0AB26E4, static: its init clears 380 bytes there and stores the pointer at 0x7DB61AD1, the only store). The Usr dump 0x7DB7338D (\"--take_focus--\") prints u8 +5 mode_lock, +6 mode_focus, +7 mode_saf_mf, +8 mode_movie, +9 mode_af_tracking, +0xA mode_relese_pri: the E-M10 II's layout (+6 mode_focus 0 S-AF, 1 MF, 2 C-AF; +8 movie)"
+
+[data.take_fcs_af_mode2fcs]
+address = 0xA0AB2889
+type = "{u8 area, u8 valid} [81]"
+evidence = "high"
+note = "af_frame_mode2fcs (the dump prints its address as \"af_frame_mode2fcs\"): fcs grid area of each of the 81 AF targets; init 0x7DB619DC clears 162 bytes and fills it from 0x7DC3F830 / 0x7DC3F881. Getter 0x7DB71CCD(target): target < 81 and +1 == 1 -> +0, else 40 (0x28, the centre of the 9 x 9 grid), as the E-M10 II. Its callers at 0x7DB70C22 and 0x7DB72608 pass prop 0x88B2 (the AF target, read by the getter 0x7D9C6C18 as on the E-M10 II), 0x7DB7187E take_focus +0x37"
+
+[data.prop_table]
+address = 0xA0A84428
+type = "{u32, u32 obj} [prop >> 4]"
+evidence = "high"
+note = "property registry: the lookup 0x7D9C6128(prop) returns 0xA0A84428 + 8 * (prop >> 4) (+4 the object; 0 -> DBG_PRM_INDEX_TAG_NOT_EXIST), or the override table's entry while it is in use; the object goes through the core-view map 0x7D9C51CD (table 0x7D9EF680 by core id: CPU0's entry 0x7D9C51CA is a bare retf, the identity). Element read 0x7D9C706D: prop & 7 = 4 u32, 2 u16, else u8; bit 8 signed"
+
+[data.prop_override]
+address = 0xA0A8C428
+type = "{u32, u32 obj} [prop >> 4]"
+evidence = "high"
+note = "property override table: the lookup 0x7D9C6128 uses its entry when u16 prop_override_valid != 0 and the entry's +4 != 0"
+
+[data.prop_override_valid]
+address = 0xA0A84424
+type = "u16"
+evidence = "high"
+note = "nonzero while the override table is in use (0x7D9C6128)"
+
+[data.fcs_af_eval_state]
+address = 0x60742234
+type = "u8"
+evidence = "high"
+note = "fcs_af_eval_state: stores of 0 (0x7DD47E21, 0x7DD4924A, 0x7DD49CE6), 1 (0x7DD49226, 0x7DD49896, 0x7DD4CF25), 2 (0x7DD48F2D, 0x7DD48F4F), 3 (0x7DD4912F), 4 (0x7DD49316), 72 accesses; at the dump 0x7DD4D85F 0 and 4 pick the target area set. The E-M10 II's state at the same distance (-8) from area_size: 0 idle, 2 running, 3 stop requested, 1 last frame, 4 update. For the own client's fcs gate (lib/afc.c), not ported: unread"
+
+[data.fcs_pattern]
+address = 0x60742129
+type = "u8"
+evidence = "high"
+note = "fcs grid pattern: the dump 0x7DD4D89C prints it as \"area_pattern\"; stores 0x7DD47E9D, 0x7DD485C2, 0x7DD48603, 0x7DD4C3F1"
+
+[data.fcs_cols]
+address = 0x6074212A
+type = "u8"
+evidence = "high"
+note = "fcs grid columns: the statistics copy loop 0x7DD49FDB..0x7DD4A0E7 runs columns to it, rows to fcs_rows"
+
+[data.fcs_rows]
+address = 0x6074212B
+type = "u8"
+evidence = "high"
+note = "fcs grid rows (copy loop 0x7DD49FE6; area_size = rows << 4 at 0x7DD4AE47 and 0x7DD4CC54)"
+
+[data.fcs_area_size]
+address = 0x6074223C
+type = "u32"
+evidence = "high"
+note = "channel stride of the AF statistics in u32 = rows * 16 (stores 0x7DD4AE52, 0x7DD4CC5D, after g_area_H_size 0x60742238 = 16, the row stride; the dump prints both as g_area_H_size / g_area_size). The copy loop reads channels 0..2 at c * this, row r at + r * 16, column at + col"
+
+[data.fcs_cnt_buf]
+address = 0x60743D50
+type = "u32 -> u32 []"
+evidence = "high"
+note = "fcs's cnt DMA buffer (dump \"g_contrast_dma_addr\"; getter 0x7DD9594B): 0x7DD95A83(0, 0) = 0xBA167DC0, a fixed region (0xBA167DC0 + index << 14), stored once at 0x7DD95562 by the buffer setup, realigned to 64 bytes only if unaligned"
+
+[data.fcs_fc_buf]
+address = 0x60743D54
+type = "u32 -> u32 []"
+evidence = "high"
+note = "fcs's fc DMA buffer (dump \"g_contrast_fc_addr\"; getter 0x7DD9595D): 0x7DD95A83(1, 0) = 0xBA16BDC0, fixed, stored at 0x7DD95570. The copy loop 0x7DD49FC0 reads HPF1..3 from it (or from cnt, chosen by the call before), as the E-M10 II's fcs_af_eval_read reads fc"

@@ -347,7 +347,11 @@ def _load_target(path: Path) -> Target:
 
 TARGETS = {
     target.name: target
-    for target in map(_load_target, sorted(ARCH.glob("*/target.toml")))
+    for target in map(
+        _load_target,
+        # a load-region variant (target.toml `base`) has no [stock] of its own
+        (p for p in sorted(ARCH.glob("*/target.toml")) if "stock" in tomllib.loads(p.read_text())),
+    )
 }
 
 

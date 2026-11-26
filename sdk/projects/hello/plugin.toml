@@ -1,1 +1,1 @@
-targets = ["em10ii"]
+targets = ["em10ii", "epl8"]

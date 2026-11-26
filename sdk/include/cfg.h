@@ -20,6 +20,7 @@ enum fenykl_cfg_type {
 struct fenykl_cfg_group {
 	const char *label;
 	uint8_t order;
+	uint8_t menu;	/* FENYKL_UI_MENU_*: where the settings tab library shows the group (ui.h) */
 };
 
 struct fenykl_cfg_opt;
@@ -41,8 +42,12 @@ struct fenykl_cfg_opt {
 #define FENYKL_CFG_NAME_MAX 23u
 #define FENYKL_CFG_LABEL_MAX 15u
 #define FENYKL_CFG_OPTS_MAX 128u
+#ifndef FENYKL_CFG_BUF			/* a target with a small payload area may set it smaller */
 #define FENYKL_CFG_BUF 4096u		/* file text, the largest file read or written */
+#endif
+#ifndef FENYKL_CFG_RAW
 #define FENYKL_CFG_RAW 1024u		/* lines carried verbatim (unknown names, invalid values) */
+#endif
 #define FENYKL_CFG_SAVE_MS 2000u	/* the saver writes this long after the last change */
 
 #define FENYKL_CFG_SLOT0 "C:\\FENYKL.CF0"
@@ -59,6 +64,9 @@ struct fenykl_cfg_opt {
  */
 #define FENYKL_CFG_GROUP(sym, lbl, ord) \
 	const struct fenykl_cfg_group sym = { .label = (lbl), .order = (ord) }
+/* A group shown in another menu (FENYKL_UI_MENU_*, ui.h). */
+#define FENYKL_CFG_GROUP_IN(sym, lbl, ord, mn) \
+	const struct fenykl_cfg_group sym = { .label = (lbl), .order = (ord), .menu = (mn) }
 
 #define __FENYKL_CFG_OPT(sym, nm, lbl, grp, typ, d, lo, hi, st, ...)			\
 	int32_t sym = (d);								\

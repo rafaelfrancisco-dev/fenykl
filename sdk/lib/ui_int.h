@@ -12,7 +12,9 @@
 #define FUI_TEXT_MAX 32u		/* inline ASCII labels (kind 5) */
 #define FUI_NROWS (FENYKL_UI_OPTS_MAX + 1u)	/* the info row, then the options */
 #define FUI_TABS 11u			/* stock Custom tabs A..K */
+#ifndef FENYKL_TARGET_EPL8
 #define FUI_NWORDS 23u			/* the shared row style, 22 table words */
+#endif
 
 /* Label descriptor: kind 4 = lang id, kind 5 = inline ASCII. */
 struct fui_desc {
@@ -61,6 +63,10 @@ _Static_assert(sizeof(struct fui_l1) == 12, "L1 record layout");
 _Static_assert(sizeof(struct fui_rec) == 24, "dispatch record layout");
 _Static_assert(sizeof(struct fui_img) == 24, "image record layout");
 
+#ifdef FENYKL_TARGET_EPL8
+/* The PEN E-PL8 adds rows to a stock tab instead (ui_epl8.c): its own tables and state. */
+#include "ui_epl8_int.h"
+#else
 struct fui_tables {
 	struct fui_row rows[FUI_NROWS];
 	struct fui_cell info;
@@ -97,6 +103,7 @@ struct fui_state {
 	struct fui_tables t;
 	volatile struct fenykl_ui_stats st;
 };
+#endif
 
 extern struct fui_state fui;
 

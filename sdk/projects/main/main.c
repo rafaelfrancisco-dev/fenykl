@@ -30,7 +30,7 @@ static const struct main_feat *const main_feats[] = {
 	&feat_focus,
 	&feat_dof,
 #endif
-#if FENYKL_HAS_AFC
+#if FENYKL_HAS_AFGRID
 	&feat_fmeter,
 #endif
 #if FENYKL_HAS_BATT
@@ -59,14 +59,33 @@ static const char *const main_log_names[] = { "err", "warn", "info", "debug" };
 
 static void main_log_apply(const struct fenykl_cfg_opt *o, int32_t old);
 
+#ifdef FENYKL_TARGET_EPL8
+/* The Fenykl tab's rows show their group's label as the help line. Only on/off rows (owner); the
+   log is quiet unless "Debug log" is on: warnings and errors only, and C:\FENYKL.LOG is touched
+   only once one is logged (lazy). */
+FENYKL_CFG_GROUP(main_grp_mods, "Turns this mod on or off.", 1);
+FENYKL_CFG_GROUP(main_grp_hud, "Shown in the live view.", 2);
+static FENYKL_CFG_GROUP(main_grp_sys, "Every record in C:\\FENYKL.LOG.", 9);
+FENYKL_CFG_BOOL(main_log_debug, "fenykl.log", "Debug log", &main_grp_sys, 0,
+		.on_change = main_log_apply);
+#define main_log_level (main_log_debug ? 2 : 1)	/* info, warn */
+#else
 FENYKL_CFG_GROUP(main_grp_hud, "HUD", 1);
 static FENYKL_CFG_GROUP(main_grp_sys, "System", 9);
 FENYKL_CFG_ENUM(main_log_level, "main.log.level", "Log level", &main_grp_sys, 2, main_log_names,
 		.on_change = main_log_apply);
+#endif
 
 static void main_log_apply(const struct fenykl_cfg_opt *o, int32_t old)
 {
 	unsigned int level = FENYKL_LOG_ERROR + (unsigned int)main_log_level;
+
+#ifdef FENYKL_TARGET_EPL8
+	fenykl_log_set_max_level(main_log_debug ? 0 : FENYKL_LOG_WARN);
+#endif
+#if FENYKL_HAS_AISOMIN
+	main_aisomin_set_level(level);
+#endif
 
 	fenykl_log_set_level(&main_log, level);
 	fenykl_log_set_level(&fenykl_ui_log, level);
@@ -77,9 +96,14 @@ static void main_log_apply(const struct fenykl_cfg_opt *o, int32_t old)
 		fenykl_log_set_level(main_feats[i]->log, level);
 	main_fn_set_level(level);
 	main_rbswap_set_level(level);
+#ifdef FENYKL_TARGET_EPL8
+	if (o)
+		fenykl_log_info(&main_log, "debug log %d (was %d)", main_log_debug, old);
+#else
 	if (o)
 		fenykl_log_info(&main_log, "log level %s (was %s)", main_log_names[main_log_level],
 				main_log_names[old]);
+#endif
 }
 
 static void main_sleep(void)
@@ -266,13 +290,20 @@ static void main_status(const struct fenykl_hud_stats *hs)
 
 void plugin_main(uint32_t load_base, uint32_t image_size)
 {
+#ifdef FENYKL_TARGET_EPL8
+	struct fenykl_log_config lcfg = { .max_level = FENYKL_LOG_WARN, .lazy = true };
+#else
 	struct fenykl_log_config lcfg = { 0 };
+#endif
 	int r = fenykl_log_init(&lcfg);
 
 	fenykl_log_task_start();
 	fenykl_log_info(&main_log, "main, load %08x size %x, log init %d", load_base,
 			image_size, r);
 	main_start_cfg();
+#if FENYKL_HAS_AISOMIN
+	main_aisomin_start();
+#endif
 #if FENYKL_HAS_WB_BASE
 	main_rbswap_start();
 #endif

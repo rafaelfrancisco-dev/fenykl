@@ -1,0 +1,52 @@
+# PEN E-PL8 v1.1 fenykl-loader patch: the pinned bytes of
+# loader.S linked with loader.ld (disassembly: loader.lst), so that flashing never depends on the local
+# toolchain. tests/test_fenykl_loader.py re-assembles the source and requires exactly these bytes.
+# Addresses are run addresses; the block's load address is target.toml [stock] load_addresses.
+# original_sha256 is the sha256 of the stock bytes each edit overwrites, checked before patching.
+description = "Load and run C:\\FENYKL.TST once (removed first) or C:\\FENYKL.BIN from the SD card at boot"
+
+# Usr3 (USRSTART_THIRD): call task_self_end,[],8 -> call fenykl_spawn,[d2,d3,a2,a3],0x20
+[[edit]]
+block = "main-code-01"
+address = 0x7DACB7F8
+original_sha256 = "e0a5d7c480df95bd5df3965e6f9c988c19b5198377bdcabc61330781b9f217fc"
+replacement = "dd 08 c6 ee ff f0 20"
+
+# The stub at the top of the padding 0x7D9B0010..0x7D9B8000 (0xFF, copied by the entry at reset,
+# unreferenced); the payload area LOAD 0x7D9B0010..0x7D9B7E00 is below it.
+[[edit]]
+block = "main-code-01"
+address = 0x7D9B7E00
+original_sha256 = "3317fb06594750203f163dde7bdee358fdf4ea1b50899f4602a6c1825f6d9145"
+replacement = """
+fc a4 10 d2 6e 60 a0 0c c9 44 2e 2c 01 fc a8 d8
+24 ab a0 f8 e0 0f a0 0f c8 11 80 64 dd f2 1a 00
+00 80 08 2a ff c9 e8 ca 25 80 0b f8 93 04 2c 00
+40 42 08 00 42 0c fc dc ae 7f 9b 7d fc dd 56 7e
+9b 7d 80 02 04 dd 47 1e 00 00 f0 34 dd de 1a 00
+00 00 08 df f0 20 cf f0 f8 fe f0 2e 2c 01 fc ac
+28 15 af a0 a0 01 c9 0d fc ac 04 10 af a0 f8 ec
+01 c8 12 80 64 dd 99 1a 00 00 80 08 2a ff c9 e0
+cc 1b 01 2c 00 04 dd d7 38 10 00 e0 18 a0 01 c8
+0a fc de c3 7f 9b 7d ca 08 fc de b5 7f 9b 7d 98
+fc dd d1 7f 9b 7d dd df 9d 4c 00 00 04 93 bf 00
+c9 05 cc dc 00 fc dc 10 00 9b bd 80 01 2d f0 7d
+9d dd 56 9f 4c 00 f0 18 83 9c dd c4 9d 4c 00 b0
+10 fc dc c3 7f 9b 7d b2 c8 20 98 dd 73 a1 4c 00
+b0 18 a0 00 c8 05 cc a8 00 98 dd 90 ab 4c 00 00
+08 a0 00 c8 05 cc 99 00 fc dc 10 00 9b bd 70 fc
+c8 46 4e 4c 32 c8 05 cc 87 00 f8 00 14 fc c8 45
+2d 50 4c c9 7b f8 00 18 a0 38 c9 74 f8 00 04 fc
+c8 10 00 9b bd c9 69 f8 04 08 ad c5 63 a5 1c c4
+5f f8 ed 03 c9 5a f8 00 0c a4 c6 54 a0 1c c4 50
+fc dd 2c 00 9b bd fc cc 10 00 9b bd e4 f1 e3 00
+bd c6 07 75 e4 51 ca fa f8 04 10 a4 c9 32 00 dd
+09 ff 01 00 80 08 82 dd d7 73 01 00 80 08 88 dd
+42 ff 01 00 80 08 fc dc 10 00 9b bd f8 04 08 f8
+00 0c f1 60 fc cc 10 00 9b bd f0 f0 ca 0f fc dc
+c3 7f 9b 7d b2 c8 06 92 cc 07 ff dd 8f 19 00 00
+00 08 2c e8 03 dd 69 19 00 00 80 08 ca f6 46 45
+4e 59 4b 4c 00 43 3a 5c 46 45 4e 59 4b 4c 2e 54
+53 54 00 43 3a 5c 46 45 4e 59 4b 4c 2e 42 49 4e
+00 72 00
+"""
