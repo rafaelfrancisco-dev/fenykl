@@ -58,6 +58,11 @@ fenykl is a project providing a firmware mod infrastructure for the E-M10 Mark I
 
 The E-M10 Mark II is the primary target now.
 
+The PEN E-PL8 (body firmware 1.1) runs the loader and a subset of the main plugin: focus distance,
+depth of field, the focus meter in S-AF/C-AF (not yet run on the body), an Auto ISO minimum
+shutter speed for P/A (a row at the end of Custom menu E) and a settings tab **K. Fenykl**. See
+[How to install on the PEN E-PL8](#how-to-install-on-the-pen-e-pl8) and `sdk/docs/epl8.md`.
+
 E-PL3 support ended; its last state is on the `epl3` branch.
 
 ## How to install on the E-M10 Mark II
@@ -155,6 +160,37 @@ deletes it from the card and only then checks and runs it. A test build copied t
 exactly once; when it is missing or broken (bad header or checksum) the loader runs `FENYKL.BIN`
 instead, and the next boot runs `FENYKL.BIN` again. With a cable in, a power-switch boot runs only
 `FENYKL.BIN` and leaves `FENYKL.TST` alone.
+
+## How to install on the PEN E-PL8
+
+> [!CAUTION]
+> The same warning as above. The E-PL8 port is tested on one camera.
+
+You need the toolchain and uv as above, and an E-PL8 with body firmware 1.1. Put
+`OLY_E_126_1100_0000_0000.BIN` into `firmware/`:
+
+```sh
+sha256sum firmware/OLY_E_126_1100_0000_0000.BIN
+# 923aab3d8e761c3b4a3108bcc6059b10ff6a9055a0630e0aea8a4707c59daeeb
+uv run fenykl patch apply epl8/fenykl-loader --output E1269999.BIN
+# wrote E1269999.BIN (66060288 bytes, sha256 feb8529925b035029004569dd65078a1539e01d7cabe87d597f75255f489cae6)
+```
+
+Before flashing anything modified, check that the card update works on your camera with the
+unmodified stock file renamed to `DCOLYMP/E1269999.BIN` (it is the way back). Then flash
+`E1269999.BIN` the same way as on the E-M10 II (steps 1 to 6 above, with `E126` in place of `E120`).
+
+The loader reads only 32 KiB, so the plugin is loaded in two stages (`sdk/docs/epl8.md` 4):
+
+```sh
+uv run fenykl plugin build sdk/projects/xboot   # stage 1, target epl8
+uv run fenykl plugin build sdk/projects/main    # the plugin, target epl8x
+```
+
+Copy `sdk/projects/xboot/build/epl8/FENYKL.BIN` to the card root as `FENYKL.BIN` and
+`sdk/projects/main/build/epl8x/FENYKL.BIN` as `FENYKLX.BIN`. A test build of the plugin copied as
+`FENYKLX.TST` runs once and is deleted. The loader runs the payload only on a start with the
+power button. The log stays empty unless something goes wrong or **Debug log** is on in tab K.
 
 ## Settings
 
