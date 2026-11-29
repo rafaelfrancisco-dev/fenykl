@@ -9,7 +9,8 @@
  *   to the panel's child list and attached, showing the image the element should show.
  * - panel destroy: drops the widget pointers when the panel is ours (the next panel is created
  *   before the old one is destroyed). Never frees a widget.
- * - GUI app OnMessage: HUD_EVENT, posted by fenykl_hud_tick, sets the widgets' image handles.
+ * - GUI app OnMessage: HUD_EVENT, posted by fenykl_hud_tick, sets the widgets' image handles; the
+ *   first one also gives the panel already on screen at init its widgets (hud_fill).
  * Each element has three image records: two for its content (the task encodes into the one the GUI
  * side neither holds as newest nor shows, and hands it over with `ready`) and an empty one (all
  * transparent), shown while the element is hidden or fenykl_hud_visible is false. Widget calls run
@@ -74,6 +75,7 @@ struct hud_widget {
 static struct {
 	struct hud_widget w[FENYKL_HUD_ELEMS_MAX];
 	void *volatile panel;		/* the panel holding the widgets */
+	bool adopted;			/* a panel got widgets this boot (create or hud_adopt) */
 	volatile bool posted;		/* HUD_EVENT posted, not yet received */
 	unsigned int waits;		/* ticks since the post */
 	unsigned int pool_used;		/* words of fenykl_hud_pool given out */
@@ -174,19 +176,16 @@ static void hud_make_widget(void *app, void *panel, unsigned int i, bool visible
 	hn.st.made++;
 }
 
-static int hud_panel_create(void *panel)
+/* Gives the panel one widget per element and makes it the one holding them. GUI task. */
+static void hud_fill(void *panel)
 {
-	int r = fw_orig_info_panel_create(panel);
-
-	if (hud_on_cpu1() || !r)
-		return r;
 	uint32_t app = fenykl_rd32(FW_GUI_APP);
 	int rects = (int16_t)fenykl_rd16(app + HUD_APP_RECTS);
 	int rect = (int16_t)fenykl_rd16(app + HUD_APP_RECT);
 	unsigned int n = hud.count;
 	bool visible = fenykl_hud_visible();
 
-	hn.st.creates++;
+	hn.adopted = true;
 	hn.panel = panel;
 	for (unsigned int i = 0; i < n; i++) {
 		hn.w[i].obj = NULL;
@@ -195,10 +194,20 @@ static int hud_panel_create(void *panel)
 	/* the records hold HUD_RECTS rects */
 	if (rects > HUD_RECTS || rect < 0 || rect >= HUD_RECTS) {
 		hn.st.failed += n;
-		return r;
+		return;
 	}
 	for (unsigned int i = 0; i < n; i++)
 		hud_make_widget((void *)app, panel, i, visible);
+}
+
+static int hud_panel_create(void *panel)
+{
+	int r = fw_orig_info_panel_create(panel);
+
+	if (hud_on_cpu1() || !r)
+		return r;
+	hn.st.creates++;
+	hud_fill(panel);
 	return r;
 }
 FENYKL_CALLBACK(gui_panel_create, hud_panel_create);
@@ -232,7 +241,16 @@ static int hud_app_message(void *app, unsigned int code, unsigned int p1, void *
 {
 	if ((code & 0xFFFFu) != HUD_EVENT || hud_on_cpu1())
 		return fw_orig_gui_app_message(app, code, p1, p2);
-	bool live = hud_live(), visible = fenykl_hud_visible();
+	bool visible = fenykl_hud_visible();
+
+	/* The panel on screen when fenykl_hud_init ran was built without widgets: they are added
+	   to it once here, so the HUD shows without waiting for the next build (owner: it showed
+	   only after the menu had been opened and closed). */
+	if (!hn.adopted && !hn.panel && visible) {
+		hn.st.creates++;
+		hud_fill((void *)fenykl_rd32(fenykl_rd32(FW_GUI_APP) + HUD_APP_PANEL));
+	}
+	bool live = hud_live();
 
 	hn.posted = false;
 	hn.st.messages++;
@@ -281,6 +299,8 @@ void fenykl_hud_tick(void)
 	bool visible = fenykl_hud_visible(), want_post = false;
 	uint8_t encoded[FENYKL_HUD_ELEMS_MAX];
 	unsigned int n = hud.count, k = 0;
+	/* the boot panel still has no widgets: the GUI task adds them (hud_app_message) */
+	bool adopt = n && !hn.adopted && !hn.panel && visible;
 
 	for (unsigned int i = 0; i < n; i++) {
 		const struct fenykl_hud_elem *e = hud.elem[i];
@@ -304,7 +324,7 @@ void fenykl_hud_tick(void)
 			want_post = want_post || w->obj;
 		}
 	}
-	if (!want_post || !hud_live()) {
+	if (!adopt && (!want_post || !hud_live())) {
 		hn.waits = 0;
 		return;
 	}

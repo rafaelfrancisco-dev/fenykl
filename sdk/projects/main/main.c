@@ -48,6 +48,7 @@ struct main_state {
 	uint16_t gui;			/* super << 8 | state last logged */
 	int32_t hud_seen[MAIN_HUD_SEEN];	/* main_log_hud's values last logged */
 	bool drawing;			/* HUD up */
+	bool cfg_poll;			/* main's loop runs the cfg saver's pass */
 	bool started[sizeof(main_feats) / sizeof(main_feats[0])];
 };
 
@@ -115,7 +116,7 @@ static void main_sleep(void)
 static void main_start_cfg(void)
 {
 	struct fenykl_cfg_stats st;
-	int r = fenykl_cfg_init();
+	int r = fenykl_cfg_init(), saver;
 
 	fenykl_cfg_get_stats(&st);
 	fenykl_log_info(&main_log, "cfg init %d: slot %d seq %u, import %u", r, st.slot, st.seq,
@@ -124,8 +125,17 @@ static void main_start_cfg(void)
 		fenykl_log_warn(&main_log, "cfg carried: invalid %u, unknown %u", st.invalid,
 				st.unknown);
 	main_log_apply(NULL, 0);
+	saver = fenykl_cfg_task_start();
 	fenykl_log_info(&main_log, "log level %s, saver task %d", main_log_names[main_log_level],
-			fenykl_cfg_task_start());
+			saver);
+	if (saver)
+		fenykl_log_warn(&main_log, "cfg saver task %d: main saves", saver, 0, 0, 0);
+	main_st.cfg_poll = saver != 0;
+#ifdef FENYKL_TARGET_EPL8
+	/* E-PL8: the saver task never ran on the body (MAINX3D: 0 passes in 60 s, task start result
+	   not logged), so main's loop saves too */
+	main_st.cfg_poll = true;
+#endif
 #ifdef FENYKL_HAS_DEVMON
 	/* a build with the dev monitor (`fenykl plugin build --with devmon`) */
 	fenykl_log_info(&main_log, "dev monitor task %d", fenykl_devmon_start());
@@ -331,6 +341,8 @@ void plugin_main(uint32_t load_base, uint32_t image_size)
 		main_rbswap_tick();
 		if (slow)
 			fenykl_ui_tick();
+		if (slow && main_st.cfg_poll)
+			fenykl_cfg_poll();
 		for (unsigned int i = 0; main_st.drawing && main_feats[i]; i++)
 			if (main_st.started[i] && main_st.ticks % main_feats[i]->period == 0)
 				main_feats[i]->tick();

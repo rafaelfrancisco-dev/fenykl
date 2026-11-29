@@ -16,6 +16,8 @@
 #define FCFG_TASK_STACK 0x1000u	/* on_change may run in this task (late load) */
 #define FCFG_POLL_MS 100u
 #define FCFG_RETRY_MS 10000u		/* after a failed save */
+#define FCFG_RELOAD_TRIES 5u		/* loads after one that found no valid slot */
+#define FCFG_RELOAD_MS 2000u		/* between them */
 #define FCFG_MS(ms) ((ms) * 1000u)
 #define FCFG_READ_NOFILE (-1)		/* fcfg_read: the file cannot be opened */
 #define FCFG_READ_EIO (-2)		/* fcfg_read: rpc_fread failed */
@@ -28,6 +30,8 @@ struct fcfg_state {
 	bool gate_closed;
 	bool failed;			/* the last save failed: retry after FCFG_RETRY_MS */
 	bool nospace;			/* a save hit FENYKL_CFG_ENOSPC: the saver task stops */
+	uint8_t reloads;		/* loads left after one that found no valid slot */
+	uint32_t reload_at;		/* timer_now of the last such load */
 	uint32_t changes;		/* stores by fenykl_cfg_set */
 	uint32_t saved;			/* changes at the last completed save */
 	uint32_t changed_at;		/* timer_now of the last store */
@@ -574,8 +578,9 @@ static void fcfg_log_counts(void)
 			fcfg.raw_len, fcfg.st.raw_overflow ? " (overflow: saving refused)" : "");
 }
 
-/* Loads the newer valid slot and the import: 0, or FENYKL_CFG_ENOFILE without a valid slot. */
-static int fcfg_load(void)
+/* Loads the newer valid slot and (with `import`) the import: 0, or FENYKL_CFG_ENOFILE without a
+   valid slot. */
+static int fcfg_load(bool import)
 {
 	uint32_t seq[2];
 	unsigned int body[2], end[2];
@@ -589,7 +594,10 @@ static int fcfg_load(void)
 		best = -1;
 	}
 	if (best < 0) {
-		fenykl_log_info(&fcfg_mod, "no valid file: defaults");
+		/* a warning, so that the quiet E-PL8 log shows it (owner: settings lost at boot) */
+		fenykl_log_warn(&fcfg_mod, "no valid file (CF0 %s, CF1 %s), %u loads left",
+				fcfg_slot_names[fcfg.st.slot_state[0]],
+				fcfg_slot_names[fcfg.st.slot_state[1]], fcfg.reloads);
 		ret = FENYKL_CFG_ENOFILE;
 	} else {
 		fcfg.st.slot = best;
@@ -597,9 +605,37 @@ static int fcfg_load(void)
 		fenykl_log_info(&fcfg_mod, "loading %s seq %u, CRC ok", fcfg_paths[best], seq[best]);
 		fcfg_apply_text(body[best], end[best]);
 	}
-	fcfg_import();
+	if (import)
+		fcfg_import();
 	fcfg_log_counts();
 	return ret;
+}
+
+/* After a load without a valid slot, a few more tries (the files may not be readable yet at
+   boot). Options set since boot keep their value (touched). */
+static void fcfg_reload(void)
+{
+	fcfg.reloads--;
+	fcfg.reload_at = fcfg_now();
+	if (fcfg_load(false))
+		return;
+	fcfg.reloads = 0;
+	fenykl_log_warn(&fcfg_mod, "loaded %s seq %u on a later try", fcfg_paths[fcfg.st.slot],
+			fcfg.st.seq);
+}
+
+/* The first load: loads again later if it found no valid slot. */
+static int fcfg_load_first(void)
+{
+	int r;
+
+	fcfg.reloads = FCFG_RELOAD_TRIES;
+	r = fcfg_load(true);
+	if (r)
+		fcfg.reload_at = fcfg_now();
+	else
+		fcfg.reloads = 0;
+	return r;
 }
 
 /* --- card gate --- */
@@ -788,7 +824,10 @@ static int fcfg_save_claimed(void)
 	if (fcfg.load_pending) {
 		fcfg.load_pending = false;
 		fenykl_log_info(&fcfg_mod, "loading late (card gate was closed at init)");
-		fcfg_load();
+		fcfg_load_first();
+	} else if (fcfg.reloads &&
+		   FENYKL_TIMER_ELAPSED(fcfg.reload_at, fcfg_now()) >= FCFG_MS(FCFG_RELOAD_MS)) {
+		fcfg_reload();
 	}
 	if (!fenykl_cfg_dirty())
 		return 0;
@@ -881,7 +920,7 @@ int fenykl_cfg_init(void)
 		fcfg.load_pending = true;
 		return FENYKL_CFG_ENOCARD;
 	}
-	return fcfg_load();
+	return fcfg_load_first();
 }
 
 static bool fcfg_save_due(void)
@@ -890,6 +929,8 @@ static bool fcfg_save_due(void)
 
 	if (fcfg.load_pending)
 		return true;
+	if (fcfg.reloads && FENYKL_TIMER_ELAPSED(fcfg.reload_at, now) >= FCFG_MS(FCFG_RELOAD_MS))
+		return true;
 	if (fcfg.nospace || !fenykl_cfg_dirty())
 		return false;
 	if (FENYKL_TIMER_ELAPSED(fcfg.changed_at, now) < FCFG_MS(FENYKL_CFG_SAVE_MS))
@@ -897,15 +938,20 @@ static bool fcfg_save_due(void)
 	return !fcfg.failed || FENYKL_TIMER_ELAPSED(fcfg.tried_at, now) >= FCFG_MS(FCFG_RETRY_MS);
 }
 
+void fenykl_cfg_poll(void)
+{
+	if (!fcfg.ready || !fcfg_save_due())
+		return;
+	if (fenykl_cfg_save() == FENYKL_CFG_ENOSPC)
+		fenykl_log_err(&fcfg_mod, "not saving any more in this boot (no space)");
+}
+
 FENYKL_TASK(fcfg_saver);
 void fcfg_saver(void)
 {
 	for (;;) {
 		fw_OlyTaskSleep(FCFG_POLL_MS);
-		if (!fcfg_save_due())
-			continue;
-		if (fenykl_cfg_save() == FENYKL_CFG_ENOSPC)
-			fenykl_log_err(&fcfg_mod, "not saving any more in this boot (no space)");
+		fenykl_cfg_poll();
 	}
 }
 

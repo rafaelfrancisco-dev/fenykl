@@ -104,6 +104,10 @@ struct fenykl_cfg_opt {
 int fenykl_cfg_init(void);
 /* Creates the saver task "FYKCFG" (priority FENYKL_LIB_TASK_PRIO, 55; 4 KiB stack). */
 int fenykl_cfg_task_start(void);
+/* The saver task's pass, for a plugin task to call too (every ~100 ms): saves when a save is due,
+   loads late or again when one is due. Safe beside the saver task (one save at a time). CPU0 task
+   context. */
+void fenykl_cfg_poll(void);
 /*
  * Validates (range, enum index), stores, marks dirty and calls on_change if the value changed.
  * 0, FENYKL_CFG_EINVAL or FENYKL_CFG_ECONTEXT. CPU0 task context only: never from CPU1 (refused
